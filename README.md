@@ -1,36 +1,86 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Luana Ribeiro · Lash Designer — Sistema de agendamento
 
-## Getting Started
+Site + agendamento online + painel administrativo + área da cliente.
+Next.js 15 (App Router) · Supabase (Postgres + Auth) · Mercado Pago Pix · WhatsApp (Z-API).
 
-First, run the development server:
+## Funcionalidades
 
+**Site público**
+- Página inicial com serviços, preços, horários de funcionamento e políticas
+- Agendamento em 3 passos: serviço → dia/horário (disponibilidade em tempo real) → dados
+- Sinal via Pix com QR Code e "copia e cola"; confirmação automática quando o pagamento cai
+- Link exclusivo do agendamento para consultar, remarcar ou cancelar (sem precisar de login)
+
+**Área da cliente** (`/minha-conta`)
+- Cadastro/login com e-mail e senha, recuperação de senha
+- Próximos horários, histórico, remarcação/cancelamento dentro do prazo da política
+- Aviso de "hora da manutenção"
+
+**Painel da Luana** (`/admin`)
+- Início: atendimentos de hoje, próximos 7 dias, faturamento do mês, novas clientes, sinais pendentes
+- Agenda por dia/semana: confirmar sinal, concluir, marcar falta, remarcar, cancelar, WhatsApp com mensagem pronta
+- Encaixe/agendamento manual (aceita horários fora do expediente)
+- Serviços: preço, duração, categoria, prazo de manutenção, ocultar/exibir
+- Horários: expediente semanal com pausa de almoço + bloqueios (folgas, feriados)
+- Clientes: busca, ficha técnica (mapping, curvatura, alergias), histórico, total gasto, faltas
+- Configurações: sinal (% / fixo / sem sinal), antecedência, prazo de cancelamento, intervalo entre atendimentos, políticas
+
+**Automações** (rota diária `/api/cron/daily`)
+- Libera horários com Pix não pago no prazo
+- Lembrete de véspera pelo WhatsApp
+- Lembrete de manutenção (dias configuráveis por serviço) para quem não tem horário marcado
+- Marca como concluídos os atendimentos que já passaram
+
+**Garantias**
+- O banco impede dois agendamentos sobrepostos (constraint `exclude using gist`), mesmo com duas clientes clicando ao mesmo tempo
+- Todo acesso aos dados passa pelo servidor; RLS ligado sem políticas públicas
+
+## Como colocar no ar
+
+### 1. Supabase
+1. Crie um projeto em https://supabase.com (região São Paulo).
+2. **SQL Editor** → cole e rode todo o arquivo [`supabase/schema.sql`](supabase/schema.sql).
+3. **Authentication → URL Configuration**: em *Site URL* coloque a URL do site e adicione `https://SEU-SITE/auth/callback` em *Redirect URLs*.
+4. Mantenha **Confirm email** ligado (é o que garante que a cliente só vê o próprio histórico). Para e-mails confiáveis em produção, configure um SMTP próprio em *Authentication → Emails* (ex.: Resend, Brevo).
+
+### 2. Variáveis de ambiente
+Copie `.env.example` para `.env.local` e preencha (Supabase → Project Settings → API).
+
+### 3. Rodar localmente
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Acesse http://localhost:3000, crie a conta da Luana em **/cadastro** e torne-a administradora no SQL Editor:
+```sql
+update public.profiles set role = 'admin' where email = 'email-da-luana@exemplo.com';
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 4. Deploy na Vercel
+1. Suba o projeto para o GitHub e importe na https://vercel.com.
+2. Cadastre as mesmas variáveis de ambiente (com `NEXT_PUBLIC_SITE_URL` = domínio final).
+3. O `vercel.json` já agenda a rotina diária às 9h (horário de Brasília). Defina `CRON_SECRET` — a Vercel envia esse valor automaticamente.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 5. Mercado Pago (Pix automático) — opcional
+1. https://www.mercadopago.com.br/developers → *Suas integrações* → criar aplicação.
+2. Copie o **Access Token de produção** para `MP_ACCESS_TOKEN` (a conta precisa ter chave Pix cadastrada).
+3. Em *Webhooks*, cadastre `https://SEU-SITE/api/webhooks/mercadopago` com o evento **Pagamentos** e copie a assinatura secreta para `MP_WEBHOOK_SECRET`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Sem Mercado Pago, a cliente vê a chave Pix das Configurações e um botão para enviar o comprovante; a Luana confirma em "Sinal recebido" no painel.
 
-## Learn More
+### 6. WhatsApp automático (Z-API) — opcional
+1. Crie uma instância em https://z-api.io e conecte o WhatsApp da Luana pelo QR Code.
+2. Preencha `ZAPI_INSTANCE_ID`, `ZAPI_TOKEN` e `ZAPI_CLIENT_TOKEN` (token de segurança da conta).
 
-To learn more about Next.js, take a look at the following resources:
+Sem Z-API, nada quebra: o painel mostra botões "WhatsApp" que abrem a conversa com a mensagem pronta.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Estrutura
+```
+supabase/schema.sql          banco, regras e dados iniciais
+src/lib/                     regras de negócio (disponibilidade, reservas, Pix, WhatsApp)
+src/app/(site)/              site público, agendamento, área da cliente, login
+src/app/admin/               painel da Luana
+src/app/api/                 disponibilidade, reservas, webhook Mercado Pago, rotina diária
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Fuso horário fixo em America/Sao_Paulo (UTC-3, sem horário de verão desde 2019) — ver `src/lib/format.ts`.

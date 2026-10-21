@@ -1,26 +1,432 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Paleta tirada da logo: preto profundo, lilás perolado e prata */
+@theme {
+  --color-ink: #050407;
+  --color-surface: #100e14;
+  --color-surface-2: #17141d;
+  --color-line: #2a2533;
+  --color-lilac: #b89ce0;
+  --color-lilac-soft: #d6c6f0;
+  --color-lilac-deep: #8e6cc4;
+  --color-silver: #e4e2e8;
+  --color-muted: #9a93a6;
+  --color-danger: #f08a9a;
+  --color-ok: #8fd6b0;
+  --color-warn: #f0c987;
+
+  --font-serif: var(--font-cormorant), Georgia, serif;
+  --font-sans: var(--font-jost), system-ui, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-ink);
+  color: var(--color-silver);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * Brilho difuso. Usa máscara radial em vez de filter: blur() — o desfoque de elementos
+ * grandes era o principal motivo de travamento ao rolar.
+ */
+.orb {
+  -webkit-mask-image: radial-gradient(closest-side, #000 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+}
+
+::selection {
+  background: rgba(184, 156, 224, 0.35);
+  color: #fff;
+}
+
+/* Texto prata metálico, como o "LUANA" da logo */
+.text-metal,
+.text-lilac-metal {
+  background-image: var(--metal);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.text-metal {
+  --metal: linear-gradient(180deg, #ffffff 0%, #d4d2da 45%, #8f8c97 100%);
+}
+.text-lilac-metal {
+  --metal: linear-gradient(180deg, #ece3fa 0%, #b89ce0 50%, #8e6cc4 100%);
+}
+/* Reflexo de luz que passa pelo texto metálico */
+.shimmer {
+  background-image:
+    linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.9) 50%, transparent 60%),
+    var(--metal);
+  background-size: 250% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 7s ease-in-out infinite;
+}
+
+.eyebrow {
+  font-size: 0.72rem;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--color-lilac);
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--color-lilac);
+}
+.divider::before,
+.divider::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, var(--color-lilac-deep), transparent);
+}
+
+.card {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 40%),
+    var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 30px -18px rgba(0, 0, 0, 0.8);
+}
+
+/* Cartão de destaque com borda em degradê prata → lilás */
+.card-glow {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    linear-gradient(135deg, rgba(228, 226, 232, 0.35), rgba(184, 156, 224, 0.15) 40%, rgba(142, 108, 196, 0.55)) border-box;
+}
+
+/* Lista em cascata: cada filho entra um pouco depois do anterior */
+.stagger > * { animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.stagger > :nth-child(1) { animation-delay: 40ms; }
+.stagger > :nth-child(2) { animation-delay: 100ms; }
+.stagger > :nth-child(3) { animation-delay: 160ms; }
+.stagger > :nth-child(4) { animation-delay: 220ms; }
+.stagger > :nth-child(5) { animation-delay: 280ms; }
+.stagger > :nth-child(6) { animation-delay: 340ms; }
+.stagger > :nth-child(7) { animation-delay: 400ms; }
+.stagger > :nth-child(8) { animation-delay: 460ms; }
+.stagger > :nth-child(n + 9) { animation-delay: 520ms; }
+
+/* Barra de rolagem discreta */
+* { scrollbar-width: thin; scrollbar-color: #2a2533 transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2a2533; border-radius: 99px; border: 3px solid var(--color-ink); }
+::-webkit-scrollbar-thumb:hover { background: #8e6cc4; }
+
+/* Cartão com halo lilás que segue o cursor (ver PointerGlow.tsx) */
+.spot {
+  position: relative;
+  isolation: isolate;
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.3s, box-shadow 0.45s;
+}
+.spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.4s;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(184, 156, 224, 0.14), transparent 45%);
+}
+.spot:hover {
+  transform: translateY(-4px);
+  border-color: rgba(184, 156, 224, 0.45);
+  box-shadow: 0 18px 40px -20px rgba(142, 108, 196, 0.45);
+}
+.spot:hover::before {
+  opacity: 1;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  padding: 0.75rem 1.5rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn-primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #d9c7f3, #a586d6 55%, #8e6cc4);
+  color: #120d1a;
+  font-weight: 500;
+  box-shadow: 0 0 24px -6px rgba(184, 156, 224, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+/* Faixa de brilho que atravessa o botão no hover */
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-120%) skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transition: transform 0.7s ease;
+}
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 0 36px -4px rgba(184, 156, 224, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transform: translateY(-1px);
+}
+.btn-primary:hover:not(:disabled)::after {
+  transform: translateX(120%) skewX(-20deg);
+}
+.btn-ghost {
+  border: 1px solid var(--color-line);
+  color: var(--color-silver);
+}
+.btn-ghost:hover:not(:disabled) {
+  border-color: var(--color-lilac);
+  color: var(--color-lilac-soft);
+}
+.btn-sm {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+}
+
+.input {
+  width: 100%;
+  background: var(--color-ink);
+  border: 1px solid var(--color-line);
+  border-radius: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  color: var(--color-silver);
+  outline: none;
+  transition: border-color 0.15s;
+}
+.input {
+  transition: border-color 0.2s, box-shadow 0.25s, background-color 0.2s;
+}
+.input:hover {
+  border-color: #3a3346;
+}
+.input:focus {
+  border-color: var(--color-lilac);
+  box-shadow: 0 0 0 4px rgba(184, 156, 224, 0.12), 0 0 24px -8px rgba(184, 156, 224, 0.6);
+  background-color: #08060b;
+}
+.input::placeholder {
+  color: #5d5768;
+}
+select.input {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b89ce0' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+}
+input[type="date"].input::-webkit-calendar-picker-indicator,
+input[type="time"].input::-webkit-calendar-picker-indicator {
+  filter: invert(72%) sepia(23%) saturate(780%) hue-rotate(220deg);
+  cursor: pointer;
+}
+input[type="checkbox"] {
+  accent-color: var(--color-lilac);
+  width: 1rem;
+  height: 1rem;
+}
+.label {
+  display: block;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--color-muted);
+  margin-bottom: 0.35rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  white-space: nowrap;
+}
+.badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* Painel recolhível (+ Novo serviço, + Encaixe...) */
+details.panel > summary { list-style: none; display: flex; align-items: center; gap: 0.75rem; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::before {
+  content: "+";
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 99px;
+  border: 1px solid rgba(184, 156, 224, 0.4);
+  color: var(--color-lilac);
+  font-family: var(--font-sans);
+  transition: transform 0.35s ease, background 0.3s;
+}
+details.panel[open] > summary::before { transform: rotate(45deg); background: rgba(184, 156, 224, 0.12); }
+details.panel[open] > :not(summary) { animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+@keyframes qr-scan {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(200px); }
+}
+
+/* Check animado (agendamento confirmado) */
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+@keyframes ring-burst {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+.check-ring { animation: ring-burst 1.8s ease-out 0.3s infinite; }
+.check-path { stroke-dasharray: 40; stroke-dashoffset: 40; animation: check-draw 0.7s cubic-bezier(0.6, 0, 0.2, 1) 0.35s forwards; }
+
+/* Brilho sutil de fundo */
+.glow {
+  background:
+    radial-gradient(60% 45% at 75% 10%, rgba(142, 108, 196, 0.18), transparent 70%),
+    radial-gradient(40% 35% at 10% 80%, rgba(184, 156, 224, 0.08), transparent 70%);
+}
+
+/* Logo .jpg tem fundo preto: dissolve as bordas no fundo do site */
+.logo-blend {
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 58%, transparent 71%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 58%, transparent 71%);
+}
+
+/* ------------------------------------------------------------ Animações */
+
+/* Só transform e opacity: o navegador anima isso na placa de vídeo, sem redesenhar a página */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes zoom-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes shimmer {
+  0%, 55% { background-position: 150% 0, 0 0; }
+  100% { background-position: -50% 0, 0 0; }
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0.15; transform: scale(0.6) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1) rotate(45deg); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+@keyframes draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+@keyframes pop {
+  0% { transform: scale(0.85); }
+  60% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+@keyframes scroll-dot {
+  0% { opacity: 0; transform: translateY(0); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(14px); }
+}
+
+/* Entrada ao carregar a página; atraso via style={{ "--d": "200ms" }} */
+.rise { animation: rise 1s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0ms) both; }
+.zoom-in { animation: zoom-in 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0ms) both; }
+.fade-in { animation: fade-in 0.6s ease var(--d, 0ms) both; }
+.float { animation: float 7s ease-in-out infinite; }
+.spin-slow { animation: spin 60s linear infinite; }
+.pulse-glow { animation: pulse-glow 6s ease-in-out infinite; will-change: opacity; }
+.twinkle { animation: twinkle var(--t, 3s) ease-in-out var(--d, 0ms) infinite; }
+.pop { animation: pop 0.35s ease both; }
+.draw { stroke-dasharray: var(--len, 200); stroke-dashoffset: var(--len, 200); animation: draw 1.6s cubic-bezier(0.6, 0, 0.2, 1) var(--d, 0ms) forwards; }
+
+/* Revelar ao rolar (ver Reveal.tsx) */
+.reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--d, 0ms);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+/* Animações do SVG só começam quando a seção aparece */
+.reveal:not(.is-visible) .draw { animation-play-state: paused; }
+
+.marquee {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 40s linear infinite;
+  will-change: transform;
+}
+.marquee:hover .marquee-track { animation-play-state: paused; }
+
+/* Acordeão (FAQ) com abertura suave */
+details.faq > summary { list-style: none; }
+details.faq > summary::-webkit-details-marker { display: none; }
+details.faq .faq-icon { transition: transform 0.35s ease; }
+details.faq[open] .faq-icon { transform: rotate(45deg); }
+details.faq[open] .faq-body { animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+/* Cabeçalho que fica mais compacto ao rolar */
+.header-shell { transition: background-color 0.4s, padding 0.4s, border-color 0.4s; }
+.header-shell[data-scrolled="true"] { background: rgba(5, 4, 7, 0.96); border-color: rgba(42, 37, 51, 0.8); }
+.header-shell[data-scrolled="false"] { background: transparent; border-color: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal { opacity: 1; transform: none; filter: none; }
 }
