@@ -1,5 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
+import { siteUrl } from "./site";
 
 const MP_API = "https://api.mercadopago.com";
 
@@ -19,7 +20,7 @@ export async function createPixCharge(opts: {
   expiresAt: Date;
 }): Promise<PixCharge> {
   const [firstName, ...rest] = opts.name.trim().split(/\s+/);
-  const site = process.env.NEXT_PUBLIC_SITE_URL;
+  const site = siteUrl();
   const res = await fetch(`${MP_API}/v1/payments`, {
     method: "POST",
     headers: {

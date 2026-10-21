@@ -3,8 +3,9 @@ import { getSettings } from "./data";
 import { fmtDateLong, fmtMoney, timeKey } from "./format";
 import type { Appointment, Customer } from "./types";
 import { sendWhatsApp } from "./whatsapp";
+import { siteUrl } from "./site";
 
-const site = () => process.env.NEXT_PUBLIC_SITE_URL ?? "";
+const site = siteUrl;
 const firstName = (name: string) => name.trim().split(/\s+/)[0];
 const lines = (...l: (string | null | false)[]) => l.filter((x) => x !== null && x !== false).join("\n");
 

@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import { authClient } from "@/lib/supabase/server";
 import { db } from "@/lib/supabase/admin";
 import { isValidPhone, normalizePhone } from "@/lib/format";
+import { siteUrl } from "@/lib/site";
 
 export type FormState = { error?: string; message?: string };
 
 async function origin() {
   const h = await headers();
-  return process.env.NEXT_PUBLIC_SITE_URL ?? `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+  return siteUrl() || `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
 }
 
 function safeNext(next: FormDataEntryValue | null) {

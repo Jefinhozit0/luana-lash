@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Jost } from "next/font/google";
+import { siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const cormorant = Cormorant_Garamond({
@@ -15,7 +16,7 @@ const jost = Jost({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(siteUrl() || "http://localhost:3000"),
   title: "Luana Ribeiro · Lash Designer",
   description: "Extensão de cílios, volume russo, lash lifting e mais. Agende seu horário online.",
   icons: { icon: "/logo.jpg", apple: "/logo.jpg" },
