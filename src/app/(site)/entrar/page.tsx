@@ -27,6 +27,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           { name: "password", label: "Senha", type: "password", autoComplete: "current-password" },
         ]}
       />
+      <Link href="/reenviar-confirmacao" className="mt-4 block text-center text-sm text-lilac transition hover:text-lilac-soft">
+        Reenviar link de confirmação
+      </Link>
     </AuthShell>
   );
 }

@@ -41,7 +41,11 @@ Next.js 15 (App Router) · Supabase (Postgres + Auth) · Mercado Pago Pix · Wha
 1. Crie um projeto em https://supabase.com (região São Paulo).
 2. **SQL Editor** → cole e rode todo o arquivo [`supabase/schema.sql`](supabase/schema.sql).
 3. **Authentication → URL Configuration**: em *Site URL* coloque a URL do site e adicione `https://SEU-SITE/auth/callback` em *Redirect URLs*.
-4. Mantenha **Confirm email** ligado (é o que garante que a cliente só vê o próprio histórico). Para e-mails confiáveis em produção, configure um SMTP próprio em *Authentication → Emails* (ex.: Resend, Brevo).
+4. Mantenha **Confirm email** ligado (é o que garante que a cliente só vê o próprio histórico). Configure um SMTP próprio em *Authentication → Emails* (ex.: Resend, Brevo) para enviar e-mails às clientes. O servidor padrão do Supabase envia apenas para membros da equipe do projeto e tem limite de dois e-mails por hora.
+
+Para testar o envio após configurar o SMTP, faça um cadastro com um endereço fora da equipe do Supabase. Se o cadastro já estiver pendente, use **Reenviar link de confirmação** na tela de cadastro ou de login. Se o e-mail não chegar, consulte os logs de Auth e o status de entrega no provedor SMTP.
+
+Para recuperação de senha, inclua também `https://SEU-SITE/auth/callback?next=/nova-senha` em **Redirect URLs**. Em desenvolvimento, use a origem configurada em `NEXT_PUBLIC_SITE_URL`. Peça o link e abra-o no mesmo navegador.
 
 ### 2. Variáveis de ambiente
 Copie `.env.example` para `.env.local` e preencha (Supabase → Project Settings → API).

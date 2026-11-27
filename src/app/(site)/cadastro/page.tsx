@@ -27,6 +27,9 @@ export default function SignUpPage() {
           { name: "password", label: "Senha (mín. 6 caracteres)", type: "password", autoComplete: "new-password" },
         ]}
       />
+      <Link href="/reenviar-confirmacao" className="mt-4 block text-center text-sm text-lilac transition hover:text-lilac-soft">
+        Reenviar link de confirmação
+      </Link>
     </AuthShell>
   );
 }
