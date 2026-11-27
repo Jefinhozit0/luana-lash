@@ -16,6 +16,7 @@ const NAV = [
   { href: "/admin/servicos", label: "Serviços", icon: icon("M12 3c.4 4.1 3.9 7.6 8 8-4.1.4-7.6 3.9-8 8-.4-4.1-3.9-7.6-8-8 4.1-.4 7.6-3.9 8-8Z") },
   { href: "/admin/horarios", label: "Horários", icon: icon("M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z") },
   { href: "/admin/configuracoes", label: "Configurações", icon: icon("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.2-1.3L14.4 3h-4l-.4 2.4a7.6 7.6 0 0 0-2.2 1.3l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.6l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.2 1.3l.4 2.4h4l.4-2.4a7.6 7.6 0 0 0 2.2-1.3l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.3Z") },
+  { href: "/admin/whatsapp", label: "WhatsApp", icon: icon("M20 11.5a8 8 0 0 1-12 7l-4 1 1-4a8 8 0 1 1 15-4ZM8.5 11.5h.01m3.49 0h.01m3.49 0h.01") },
 ];
 
 export default function AdminNav() {
@@ -30,6 +31,7 @@ export default function AdminNav() {
           <Link
             key={n.href}
             href={n.href}
+            prefetch={n.href === "/admin/whatsapp" ? false : undefined}
             className={`group relative flex items-center gap-3 rounded-xl px-3 py-2.5 whitespace-nowrap transition-all duration-300 ${
               active
                 ? "bg-gradient-to-r from-lilac/15 to-transparent text-lilac-soft"
