@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { addDays, fmtDateLong, localToDate, normalizePhone, timeKey, todayKey } from "../src/lib/format.ts";
 
 const pairOnly = process.argv.includes("--pair");
+const QR_ROTATION_MS = 60_000;
+const CODE_DISPLAY_MS = 120_000;
 const { NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
 const db = createClient(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -47,7 +49,7 @@ async function checkPairingRequest() {
     if (socket !== client || !currentQr || connected) return;
     const code = await client.requestPairingCode(request.phone);
     if (socket !== client || !currentQr || connected) return;
-    codeExpiresAt = Date.now() + 55_000;
+    codeExpiresAt = Date.now() + CODE_DISPLAY_MS;
     publishStatus("code", { code, expiresAt: codeExpiresAt });
   } catch {
     if (socket === client && currentQr && !connected) publishStatus("code_error", currentQr);
@@ -64,7 +66,7 @@ function connect() {
     logger: pino({ level: "silent" }),
     markOnlineOnConnect: false,
     syncFullHistory: false,
-    qrTimeout: 40_000,
+    qrTimeout: QR_ROTATION_MS,
   });
   socket = connectionSocket;
   connectionSocket.ev.on("creds.update", () => {
@@ -74,7 +76,7 @@ function connect() {
   });
   connectionSocket.ev.on("connection.update", ({ connection, qr, lastDisconnect }) => {
     if (qr) {
-      currentQr = { qr, expiresAt: Date.now() + 35_000 };
+      currentQr = { qr, expiresAt: Date.now() + QR_ROTATION_MS };
       if (codeExpiresAt <= Date.now()) publishStatus("waiting", currentQr);
       console.log("No seu celular, abra WhatsApp → Dispositivos conectados → Conectar dispositivo.");
       qrcode.generate(qr, { small: true });
@@ -88,6 +90,7 @@ function connect() {
       console.log(pairOnly ? "WhatsApp conectado. Modo de pareamento, sem envios." : "WhatsApp conectado. Lembretes ativados.");
     }
     if (connection === "close") {
+      const wasPairing = Boolean(currentQr);
       connected = false;
       currentQr = undefined;
       codeExpiresAt = 0;
@@ -103,7 +106,12 @@ function connect() {
         controller.abort();
         return;
       }
-      setTimeout(connect, status === DisconnectReason.restartRequired ? 0 : reconnectDelay);
+      if (status === DisconnectReason.restartRequired || (wasPairing && status === DisconnectReason.timedOut)) {
+        setTimeout(connect, 0);
+        return;
+      }
+      console.info(`WhatsApp desconectado (código ${status ?? "desconhecido"}). Reconectando.`);
+      setTimeout(connect, reconnectDelay);
       reconnectDelay = Math.min(reconnectDelay * 2, 60_000);
     }
   });
