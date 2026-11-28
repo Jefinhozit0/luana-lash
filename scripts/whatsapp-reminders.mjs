@@ -29,6 +29,7 @@ const appointmentStatuses = {
   confirmation: ["confirmed"],
   cancellation: ["cancelled"],
   reschedule: ["confirmed", "pending_payment"],
+  deposit_pending: ["pending_payment"],
 };
 
 function publishStatus(status, { qr, code, expiresAt = Date.now() + 50_000 } = {}) {
@@ -149,11 +150,13 @@ async function sendAppointmentMessages() {
       if (!sentMessages.has(key) && (event === "cancellation" || Date.parse(startsAt) > Date.now())) {
         const [target] = await client.onWhatsApp(phone) ?? [];
         const { data: appointment, error: appointmentError } = await db.from("appointments")
-          .select("id").eq("id", appointmentId).eq("starts_at", startsAt)
+          .select("id, payment_expires_at").eq("id", appointmentId).eq("starts_at", startsAt)
           .in("status", appointmentStatuses[event]).maybeSingle();
         if (appointmentError) throw appointmentError;
         if (!connected || client !== socket) return;
-        if (appointment && target?.exists) {
+        const depositExpired = event === "deposit_pending" && appointment?.payment_expires_at &&
+          Date.parse(appointment.payment_expires_at) <= Date.now();
+        if (appointment && target?.exists && !depositExpired) {
           const messageId = "3EB0" + key.replaceAll("-", "").toUpperCase();
           if (!await client.sendMessage(target.jid, { text: message }, { messageId })) throw new Error("Envio sem retorno");
           sentMessages.add(key);

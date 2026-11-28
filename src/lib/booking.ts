@@ -4,7 +4,7 @@ import { getServices, getSettings } from "./data";
 import { isSlotAvailable } from "./availability";
 import { depositFor, localToDate, normalizePhone } from "./format";
 import { createPixCharge, mercadoPagoEnabled, type getPayment } from "./payments";
-import { notifyCancelled, notifyConfirmed, notifyRescheduled } from "./notify";
+import { notifyCancelled, notifyConfirmed, notifyDepositPending, notifyRescheduled } from "./notify";
 import type { Appointment, Customer, Service } from "./types";
 
 export class BookingError extends Error {}
@@ -109,6 +109,10 @@ export async function createOnlineBooking(input: {
       .single();
     if (error) throw error;
     appointment = data as Appointment;
+  }
+
+  if (appointment.status === "pending_payment") {
+    await notifyDepositPending(appointment, customer);
   } else if (deposit === 0) {
     await notifyConfirmed(appointment, customer);
   }

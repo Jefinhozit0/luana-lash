@@ -85,6 +85,19 @@ export async function notifyConfirmed(a: Appointment, c: Customer) {
     `📌 Novo agendamento confirmado\n${c.name} · ${a.service_name}\n${when}`);
 }
 
+export async function notifyDepositPending(a: Appointment, c: Customer) {
+  await queueAppointmentMessages(a, c, "deposit_pending", () => lines(
+    `Oi, ${firstName(c.name)}! Seu horário está reservado e aguarda o pagamento do sinal. 💜`,
+    "",
+    `✨ ${a.service_name}`,
+    `📅 ${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`,
+    `💳 Sinal pendente: ${fmtMoney(a.deposit_cents)}`,
+    a.payment_expires_at && `Pague até ${fmtDateLong(a.payment_expires_at)} às ${timeKey(a.payment_expires_at)}.`,
+    "",
+    `Para confirmar seu atendimento, veja os dados do Pix aqui: ${manageUrl(a)}`,
+  ));
+}
+
 export async function notifyCancelled(a: Appointment, c: Customer, byClient: boolean) {
   const when = `${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`;
   await queueAppointmentMessages(
