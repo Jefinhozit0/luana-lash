@@ -4,7 +4,7 @@ import { getServices, getSettings } from "./data";
 import { isSlotAvailable } from "./availability";
 import { depositFor, localToDate, normalizePhone } from "./format";
 import { createPixCharge, mercadoPagoEnabled } from "./payments";
-import { notifyCancelled, notifyConfirmed } from "./notify";
+import { notifyCancelled, notifyConfirmed, notifyRescheduled } from "./notify";
 import type { Appointment, Customer, Service } from "./types";
 
 export class BookingError extends Error {}
@@ -129,36 +129,42 @@ export async function confirmPayment(appointmentId: string) {
 }
 
 export async function cancelAppointment(id: string, reason: string, byClient: boolean) {
-  const { data } = await db()
+  const { data, error } = await db()
     .from("appointments")
     .update({ status: "cancelled", cancelled_at: new Date().toISOString(), cancel_reason: reason })
     .eq("id", id)
     .in("status", ["pending_payment", "confirmed"])
     .select("*, customers(*)")
     .maybeSingle();
+  if (error) throw error;
   if (data) await notifyCancelled(data as Appointment, (data as { customers: Customer }).customers, byClient);
   return Boolean(data);
 }
 
 /** Remarca mantendo o sinal. A constraint do banco impede sobreposição. */
-export async function rescheduleAppointment(id: string, date: string, time: string) {
+export async function rescheduleAppointment(id: string, date: string, time: string, byClient = false) {
   const supabase = db();
   const { data: appt } = await supabase.from("appointments").select("*, customers(*)").eq("id", id).single();
   if (!appt || !["pending_payment", "confirmed"].includes(appt.status)) throw new BookingError("Agendamento não pode ser remarcado.");
   if (!(await isSlotAvailable(date, time, appt.duration_min, id))) throw new BookingError("Horário indisponível.");
   const startsAt = localToDate(date, time);
+  if (byClient && startsAt.getTime() === Date.parse(appt.starts_at)) return appt as Appointment;
   const endsAt = new Date(startsAt.getTime() + appt.duration_min * 60_000);
   const { data, error } = await supabase
     .from("appointments")
     .update({ starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), reminder_sent_at: null })
     .eq("id", id)
+    .eq("starts_at", appt.starts_at)
+    .in("status", ["pending_payment", "confirmed"])
     .select()
-    .single();
+    .maybeSingle();
   if (error) {
     if (error.code === "23P01") throw new BookingError("Horário indisponível.");
     throw error;
   }
-  if (data.status === "confirmed") await notifyConfirmed(data as Appointment, appt.customers as Customer);
+  if (!data) throw new BookingError("O agendamento foi alterado. Atualize a página e tente novamente.");
+  if (byClient) await notifyRescheduled(data as Appointment, appt.customers as Customer, appt.starts_at);
+  else if (data.status === "confirmed") await notifyConfirmed(data as Appointment, appt.customers as Customer);
   return data as Appointment;
 }
 

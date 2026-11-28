@@ -22,7 +22,9 @@ async function loadByToken(id: string, token: string) {
 export async function cancelByToken(id: string, token: string): Promise<{ error?: string }> {
   try {
     await loadByToken(id, token);
-    await cancelAppointment(id, "Cancelado pela cliente", true);
+    if (!(await cancelAppointment(id, "Cancelado pela cliente", true))) {
+      throw new BookingError("O agendamento foi alterado. Atualize a página e tente novamente.");
+    }
     revalidatePath(`/agendamento/${id}`);
     revalidatePath("/minha-conta");
     return {};
@@ -34,7 +36,7 @@ export async function cancelByToken(id: string, token: string): Promise<{ error?
 export async function rescheduleByToken(id: string, token: string, date: string, time: string): Promise<{ error?: string }> {
   try {
     await loadByToken(id, token);
-    await rescheduleAppointment(id, date, time);
+    await rescheduleAppointment(id, date, time, true);
     revalidatePath(`/agendamento/${id}`);
     revalidatePath("/minha-conta");
     return {};

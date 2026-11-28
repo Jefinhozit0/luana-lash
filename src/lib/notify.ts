@@ -4,8 +4,7 @@ import { getSettings } from "./data";
 import { fmtDateLong, fmtMoney, isValidPhone, normalizePhone, timeKey } from "./format";
 import { db } from "./supabase/admin";
 import type { Appointment, Customer } from "./types";
-import { sendWhatsApp } from "./whatsapp";
-import { CONFIRMATION_FOLDER, WHATSAPP_BUCKET, type QueuedConfirmation } from "./whatsapp-outbox";
+import { APPOINTMENT_MESSAGES_FOLDER, WHATSAPP_BUCKET, type QueuedAppointmentMessage } from "./whatsapp-outbox";
 import { siteUrl } from "./site";
 
 const site = siteUrl;
@@ -51,38 +50,57 @@ export function maintenanceMessage(c: Customer) {
   );
 }
 
-export async function notifyConfirmed(a: Appointment, c: Customer) {
+async function queueAppointmentMessages(
+  a: Appointment,
+  c: Customer,
+  event: QueuedAppointmentMessage["event"],
+  customerMessage: (address: string) => string,
+  businessMessage?: string,
+) {
   try {
     const settings = await getSettings();
     const customerPhone = normalizePhone(c.phone);
     const businessPhone = normalizePhone(settings.whatsapp);
-    const messages = [{ phone: customerPhone, message: confirmationMessage(a, c, settings.address) }];
-    if (businessPhone && businessPhone !== customerPhone) {
-      messages.push({
-        phone: businessPhone,
-        message: `📌 Novo agendamento confirmado\n${c.name} · ${a.service_name}\n${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`,
-      });
+    const messages = [{ phone: customerPhone, message: customerMessage(settings.address) }];
+    if (businessMessage && businessPhone && businessPhone !== customerPhone) {
+      messages.push({ phone: businessPhone, message: businessMessage });
     }
 
     const bucket = db().storage.from(WHATSAPP_BUCKET);
     for (const { phone, message } of messages) {
       if (!isValidPhone(phone)) continue;
-      const payload: QueuedConfirmation = { appointmentId: a.id, startsAt: a.starts_at, phone, message };
-      const path = `${CONFIRMATION_FOLDER}/${Date.now()}-${randomUUID()}.json`;
+      const payload: QueuedAppointmentMessage = { event, appointmentId: a.id, startsAt: a.starts_at, phone, message };
+      const path = `${APPOINTMENT_MESSAGES_FOLDER}/${Date.now()}-${randomUUID()}.json`;
       const { error } = await bucket.upload(path, JSON.stringify(payload), { contentType: "application/json" });
-      if (error) console.error("[whatsapp] Falha ao colocar a confirmação na fila.", a.id, error.name);
+      if (error) console.error("[whatsapp] Falha ao colocar a mensagem na fila.", event, a.id, error.name);
     }
   } catch {
-    console.error("[whatsapp] Falha ao preparar a confirmação.", a.id);
+    console.error("[whatsapp] Falha ao preparar a mensagem.", event, a.id);
   }
 }
 
-export async function notifyCancelled(a: Appointment, c: Customer, byClient: boolean) {
-  const settings = await getSettings();
+export async function notifyConfirmed(a: Appointment, c: Customer) {
   const when = `${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`;
-  if (byClient) {
-    if (settings.whatsapp) await sendWhatsApp(settings.whatsapp, `❌ Cancelado pela cliente\n${c.name} · ${a.service_name}\n${when}`);
-  } else {
-    await sendWhatsApp(c.phone, `Oi, ${firstName(c.name)}. Seu horário de ${a.service_name} (${when}) foi cancelado. Qualquer dúvida, é só chamar. 💜`);
-  }
+  await queueAppointmentMessages(a, c, "confirmation", (address) => confirmationMessage(a, c, address),
+    `📌 Novo agendamento confirmado\n${c.name} · ${a.service_name}\n${when}`);
+}
+
+export async function notifyCancelled(a: Appointment, c: Customer, byClient: boolean) {
+  const when = `${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`;
+  await queueAppointmentMessages(
+    a, c, "cancellation",
+    () => `Oi, ${firstName(c.name)}. Seu horário de ${a.service_name} (${when}) foi cancelado. Qualquer dúvida, é só chamar. 💜`,
+    byClient ? `❌ Agendamento cancelado pela cliente\n${c.name} · ${a.service_name}\n${when}` : undefined,
+  );
+}
+
+export async function notifyRescheduled(a: Appointment, c: Customer, previousStartsAt: string) {
+  const oldTime = `${fmtDateLong(previousStartsAt)} às ${timeKey(previousStartsAt)}`;
+  const newTime = `${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`;
+  const change = `Horário anterior: ${oldTime}\nNovo horário: ${newTime}`;
+  await queueAppointmentMessages(
+    a, c, "reschedule",
+    () => `Oi, ${firstName(c.name)}! Seu horário de ${a.service_name} foi remarcado. 💜\n\n${change}\n\nVer agendamento: ${manageUrl(a)}`,
+    `📅 Agendamento remarcado pela cliente\n${c.name} · ${a.service_name}\n${change}`,
+  );
 }

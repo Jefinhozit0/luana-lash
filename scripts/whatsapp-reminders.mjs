@@ -5,7 +5,7 @@ import qrcode from "qrcode-terminal";
 import { toDataURL } from "qrcode";
 import { setTimeout as delay } from "node:timers/promises";
 import { addDays, fmtDateLong, localToDate, normalizePhone, timeKey, todayKey } from "../src/lib/format.ts";
-import { CONFIRMATION_FOLDER, queuedConfirmationSchema, WHATSAPP_BUCKET } from "../src/lib/whatsapp-outbox.ts";
+import { APPOINTMENT_MESSAGES_FOLDER, queuedAppointmentMessageSchema, WHATSAPP_BUCKET } from "../src/lib/whatsapp-outbox.ts";
 
 const pairOnly = process.argv.includes("--pair");
 const QR_ROTATION_MS = 60_000;
@@ -24,7 +24,12 @@ let currentQr;
 let codeExpiresAt = 0;
 let lastRequestId;
 let checkingRequests = false;
-const sentConfirmations = new Set();
+const sentMessages = new Set();
+const appointmentStatuses = {
+  confirmation: ["confirmed"],
+  cancellation: ["cancelled"],
+  reschedule: ["confirmed", "pending_payment"],
+};
 
 function publishStatus(status, { qr, code, expiresAt = Date.now() + 50_000 } = {}) {
   statusWrites = statusWrites.then(async () => {
@@ -90,7 +95,7 @@ function connect() {
       codeExpiresAt = 0;
       reconnectDelay = 2000;
       publishStatus(pairOnly ? "paired" : "active");
-      console.log(pairOnly ? "WhatsApp conectado. Modo de pareamento, sem envios." : "WhatsApp conectado. Confirmações e lembretes ativados.");
+      console.log(pairOnly ? "WhatsApp conectado. Modo de pareamento, sem envios." : "WhatsApp conectado. Avisos de agendamento e lembretes ativados.");
     }
     if (connection === "close") {
       const wasPairing = Boolean(currentQr);
@@ -120,10 +125,10 @@ function connect() {
   });
 }
 
-async function sendConfirmations() {
+async function sendAppointmentMessages() {
   if (!connected) return;
   const client = socket;
-  const { data: files, error } = await whatsappStorage.list(CONFIRMATION_FOLDER, {
+  const { data: files, error } = await whatsappStorage.list(APPOINTMENT_MESSAGES_FOLDER, {
     limit: 50,
     sortBy: { column: "name", order: "asc" },
   });
@@ -133,32 +138,33 @@ async function sendConfirmations() {
     if (!connected || client !== socket) return;
     const key = /^\d{13}-([a-f0-9-]{36})\.json$/.exec(file.name)?.[1];
     if (!key) continue;
-    const path = `${CONFIRMATION_FOLDER}/${file.name}`;
+    const path = `${APPOINTMENT_MESSAGES_FOLDER}/${file.name}`;
     try {
       const { data, error: downloadError } = await whatsappStorage.download(path);
       if (downloadError) throw downloadError;
-      const parsed = queuedConfirmationSchema.safeParse(JSON.parse(await data.text()));
-      if (!parsed.success) throw new Error("Confirmação inválida");
-      const { appointmentId, startsAt, phone, message } = parsed.data;
+      const parsed = queuedAppointmentMessageSchema.safeParse(JSON.parse(await data.text()));
+      if (!parsed.success) throw new Error("Mensagem inválida");
+      const { event, appointmentId, startsAt, phone, message } = parsed.data;
 
-      if (!sentConfirmations.has(key) && Date.parse(startsAt) > Date.now()) {
+      if (!sentMessages.has(key) && (event === "cancellation" || Date.parse(startsAt) > Date.now())) {
         const [target] = await client.onWhatsApp(phone) ?? [];
         const { data: appointment, error: appointmentError } = await db.from("appointments")
-          .select("id").eq("id", appointmentId).eq("status", "confirmed").eq("starts_at", startsAt).maybeSingle();
+          .select("id").eq("id", appointmentId).eq("starts_at", startsAt)
+          .in("status", appointmentStatuses[event]).maybeSingle();
         if (appointmentError) throw appointmentError;
         if (!connected || client !== socket) return;
         if (appointment && target?.exists) {
           const messageId = "3EB0" + key.replaceAll("-", "").toUpperCase();
           if (!await client.sendMessage(target.jid, { text: message }, { messageId })) throw new Error("Envio sem retorno");
-          sentConfirmations.add(key);
+          sentMessages.add(key);
         }
       }
 
       const { error: removeError } = await whatsappStorage.remove([path]);
       if (removeError) throw removeError;
-      sentConfirmations.delete(key);
+      sentMessages.delete(key);
     } catch {
-      console.error("Falha ao processar uma confirmação. A rotina tentará novamente.");
+      console.error("Falha ao processar um aviso de agendamento. A rotina tentará novamente.");
     }
   }
 }
@@ -233,9 +239,9 @@ connect();
 let nextReminderCheckAt = 0;
 while (!pairOnly && !controller.signal.aborted) {
   try {
-    await sendConfirmations();
+    await sendAppointmentMessages();
   } catch {
-    console.error("Falha ao consultar as confirmações. A rotina tentará novamente.");
+    console.error("Falha ao consultar os avisos de agendamento. A rotina tentará novamente.");
   }
   if (Date.now() >= nextReminderCheckAt) {
     nextReminderCheckAt = Date.now() + 60_000;
