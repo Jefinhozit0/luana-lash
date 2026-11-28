@@ -66,9 +66,12 @@ update public.profiles set role = 'admin' where email = 'email-da-luana@exemplo.
 3. O `vercel.json` já agenda a rotina diária às 9h (horário de Brasília). Defina `CRON_SECRET` — a Vercel envia esse valor automaticamente.
 
 ### 5. Mercado Pago (Pix automático) — opcional
-1. https://www.mercadopago.com.br/developers → *Suas integrações* → criar aplicação.
-2. Copie o **Access Token de produção** para `MP_ACCESS_TOKEN` (a conta precisa ter chave Pix cadastrada).
-3. Em *Webhooks*, cadastre `https://SEU-SITE/api/webhooks/mercadopago` com o evento **Pagamentos** e copie a assinatura secreta para `MP_WEBHOOK_SECRET`.
+1. Em [Suas integrações](https://www.mercadopago.com.br/developers/panel/app), selecione a aplicação de Checkout Transparente da conta que receberá o sinal. Para receber por Pix, a conta precisa ter uma chave Pix cadastrada.
+2. Na Vercel, defina `NEXT_PUBLIC_SITE_URL` com o domínio público do site em HTTPS e informe o **Access Token de produção** em `MP_ACCESS_TOKEN`.
+3. Na aplicação do Mercado Pago, cadastre `https://SEU-SITE/api/webhooks/mercadopago` em *Webhooks*, selecione **Pagamentos** e salve. Defina `MP_WEBHOOK_SECRET` na Vercel com a assinatura secreta gerada.
+4. Faça um novo deploy para aplicar as variáveis. Em **Admin → Configurações**, confira se o Mercado Pago aparece ativo e se o sinal é maior que zero.
+
+O prazo efetivo do Pix automático é de pelo menos 31 minutos, com margem para que a API aceite seu mínimo de 30 minutos no momento da emissão.
 
 Sem Mercado Pago, a cliente vê a chave Pix das Configurações e um botão para enviar o comprovante; a Luana confirma em "Sinal recebido" no painel.
 

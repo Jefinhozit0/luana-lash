@@ -4,18 +4,19 @@ import { getPayment, verifyWebhookSignature } from "@/lib/payments";
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
-  const dataId = String(body?.data?.id ?? req.nextUrl.searchParams.get("data.id") ?? "");
+  const dataId = req.nextUrl.searchParams.get("data.id") ?? "";
   const type = body?.type ?? req.nextUrl.searchParams.get("type");
-  if (type !== "payment" || !dataId) return NextResponse.json({ ok: true });
+  if (type !== "payment") return NextResponse.json({ ok: true });
 
-  if (!verifyWebhookSignature(req.headers, dataId)) {
+  if (!/^\d+$/.test(dataId) || !verifyWebhookSignature(req.headers, dataId)) {
     return NextResponse.json({ error: "assinatura inválida" }, { status: 401 });
   }
 
   // Nunca confia no corpo do webhook: busca o pagamento direto na API.
   const payment = await getPayment(dataId);
-  if (payment.status === "approved" && payment.externalReference) {
-    await confirmPayment(payment.externalReference);
+  if (typeof payment.externalReference === "string" &&
+      /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(payment.externalReference)) {
+    await confirmPayment(payment.externalReference, payment);
   }
   return NextResponse.json({ ok: true });
 }

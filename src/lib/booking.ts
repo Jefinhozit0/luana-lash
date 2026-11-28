@@ -3,7 +3,7 @@ import { db } from "./supabase/admin";
 import { getServices, getSettings } from "./data";
 import { isSlotAvailable } from "./availability";
 import { depositFor, localToDate, normalizePhone } from "./format";
-import { createPixCharge, mercadoPagoEnabled } from "./payments";
+import { createPixCharge, mercadoPagoEnabled, type getPayment } from "./payments";
 import { notifyCancelled, notifyConfirmed, notifyRescheduled } from "./notify";
 import type { Appointment, Customer, Service } from "./types";
 
@@ -59,6 +59,8 @@ export async function createOnlineBooking(input: {
   const endsAt = new Date(startsAt.getTime() + service.duration_min * 60_000);
   const deposit = depositFor(service.price_cents, settings.deposit_type, settings.deposit_value);
   const useMp = deposit > 0 && mercadoPagoEnabled();
+  // A API exige 30 minutos a partir da emissão. Reserve um minuto para a criação da cobrança.
+  const pixTimeoutMin = Math.min(Math.max(settings.payment_timeout_min, 31), 30 * 24 * 60);
 
   const { data: appt, error } = await supabase
     .from("appointments")
@@ -73,7 +75,7 @@ export async function createOnlineBooking(input: {
       status: deposit > 0 ? "pending_payment" : "confirmed",
       deposit_cents: deposit,
       // Com Mercado Pago o Pix expira sozinho; no Pix manual a Luana confirma ou cancela.
-      payment_expires_at: useMp ? new Date(Date.now() + settings.payment_timeout_min * 60_000).toISOString() : null,
+      payment_expires_at: useMp ? new Date(Date.now() + pixTimeoutMin * 60_000).toISOString() : null,
       notes: input.notes || null,
       source: "online",
     })
@@ -86,28 +88,27 @@ export async function createOnlineBooking(input: {
   let appointment = appt as Appointment;
 
   if (useMp) {
-    try {
-      const pix = await createPixCharge({
-        amountCents: deposit,
-        description: `Sinal - ${service.name}`,
-        email: input.email,
-        name: input.name,
-        externalReference: appointment.id,
-        expiresAt: new Date(appointment.payment_expires_at!),
-      });
-      const { data } = await supabase
-        .from("appointments")
-        .update({ payment_id: pix.id, pix_qr_code: pix.qrCode, pix_qr_base64: pix.qrBase64 })
-        .eq("id", appointment.id)
-        .select()
-        .single();
-      appointment = data as Appointment;
-    } catch (e) {
+    const pix = await createPixCharge({
+      amountCents: deposit,
+      description: `Sinal - ${service.name}`,
+      email: input.email,
+      name: input.name,
+      externalReference: appointment.id,
+      expiresAt: new Date(appointment.payment_expires_at!),
+    }).catch(async (error: unknown) => {
       // Sem cobrança não dá para segurar o horário: libera e avisa.
       await supabase.from("appointments").delete().eq("id", appointment.id);
-      console.error(e);
+      console.error(error);
       throw new BookingError("Não foi possível gerar o Pix agora. Tente novamente em instantes.");
-    }
+    });
+    const { data, error } = await supabase
+      .from("appointments")
+      .update({ payment_id: pix.id, pix_qr_code: pix.qrCode, pix_qr_base64: pix.qrBase64 })
+      .eq("id", appointment.id)
+      .select()
+      .single();
+    if (error) throw error;
+    appointment = data as Appointment;
   } else if (deposit === 0) {
     await notifyConfirmed(appointment, customer);
   }
@@ -116,14 +117,26 @@ export async function createOnlineBooking(input: {
 }
 
 /** Marca o sinal como pago e confirma (idempotente — webhook e painel podem chamar). */
-export async function confirmPayment(appointmentId: string) {
-  const { data } = await db()
+export async function confirmPayment(appointmentId: string, payment?: Awaited<ReturnType<typeof getPayment>>) {
+  if (payment && (
+    payment.status !== "approved" ||
+    payment.externalReference !== appointmentId ||
+    payment.method !== "pix" ||
+    payment.currency !== "BRL" ||
+    !Number.isSafeInteger(payment.amountCents) ||
+    payment.amountCents <= 0
+  )) return false;
+
+  let query = db()
     .from("appointments")
     .update({ status: "confirmed", deposit_paid: true, payment_expires_at: null })
     .eq("id", appointmentId)
-    .eq("status", "pending_payment")
+    .eq("status", "pending_payment");
+  if (payment) query = query.eq("payment_id", payment.id).eq("deposit_cents", payment.amountCents);
+  const { data, error } = await query
     .select("*, customers(*)")
     .maybeSingle();
+  if (error) throw error;
   if (data) await notifyConfirmed(data as Appointment, (data as { customers: Customer }).customers);
   return Boolean(data);
 }

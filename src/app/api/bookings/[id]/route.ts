@@ -20,7 +20,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (data.status === "pending_payment" && data.payment_id && mercadoPagoEnabled()) {
     try {
       const payment = await getPayment(data.payment_id);
-      if (payment.status === "approved" && (await confirmPayment(id))) {
+      if (await confirmPayment(id, payment)) {
         return NextResponse.json({ status: "confirmed" });
       }
     } catch (e) {
