@@ -139,6 +139,8 @@ create table if not exists public.appointments (
   source text not null default 'online' check (source in ('online', 'admin')),
   manage_token uuid not null default gen_random_uuid(),
   reminder_sent_at timestamptz,
+  deposit_expiry_followup_sent_at timestamptz,
+  deposit_reminder_sent_at timestamptz,
   maintenance_reminder_sent_at timestamptz,
   cancelled_at timestamptz,
   cancel_reason text,
@@ -151,6 +153,17 @@ create table if not exists public.appointments (
 create index if not exists appointments_starts_idx on public.appointments (starts_at);
 create index if not exists appointments_customer_idx on public.appointments (customer_id);
 create index if not exists appointments_payment_idx on public.appointments (payment_id);
+
+create table if not exists public.waitlist_entries (
+  id uuid primary key default gen_random_uuid(),
+  service_id uuid not null references public.services(id) on delete cascade,
+  phone text not null check (phone ~ '^55[0-9]{10,11}$'),
+  period text not null check (period in ('any', 'morning', 'afternoon', 'evening')),
+  created_at timestamptz not null default now(),
+  notified_at timestamptz,
+  unique (service_id, phone, period)
+);
+alter table public.waitlist_entries enable row level security;
 
 -- Libera horários cujo Pix não foi pago dentro do prazo
 create or replace function public.expire_pending_payments()

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import SlotPicker from "@/components/SlotPicker";
+import WaitlistForm from "./WaitlistForm";
 import { fmtDateLong, fmtDuration, fmtMoney, localToDate } from "@/lib/format";
 import type { Service } from "@/lib/types";
 
@@ -18,11 +19,13 @@ function maskPhone(v: string) {
 export default function BookingWizard({
   services,
   initialServiceId,
+  initialDate,
   prefill,
   policies,
 }: {
   services: ServiceWithDeposit[];
   initialServiceId: string | null;
+  initialDate?: string;
   prefill: { name: string; phone: string; email: string };
   policies: string;
 }) {
@@ -124,7 +127,8 @@ export default function BookingWizard({
             </p>
             <button type="button" onClick={() => setStep(1)} className="text-sm text-lilac hover:underline">Trocar serviço</button>
           </div>
-          <SlotPicker serviceId={service.id} value={slot} onChange={setSlot} />
+          <SlotPicker serviceId={service.id} initialDate={service.id === initialServiceId ? initialDate : undefined} value={slot} onChange={setSlot} />
+          {!slot && <WaitlistForm key={service.id} serviceId={service.id} phone={prefill.phone} />}
           <div className="mt-6 flex justify-end">
             <button type="button" disabled={!slot} onClick={() => setStep(3)} className="btn btn-primary">Continuar</button>
           </div>

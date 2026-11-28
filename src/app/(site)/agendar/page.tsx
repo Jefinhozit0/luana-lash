@@ -7,8 +7,8 @@ import BookingWizard from "./BookingWizard";
 
 export const metadata = { title: "Agendar · Luana Ribeiro Lash Designer" };
 
-export default async function AgendarPage({ searchParams }: { searchParams: Promise<{ servico?: string }> }) {
-  const [{ servico }, services, settings, user] = await Promise.all([
+export default async function AgendarPage({ searchParams }: { searchParams: Promise<{ servico?: string; dia?: string }> }) {
+  const [{ servico, dia }, services, settings, user] = await Promise.all([
     searchParams,
     getServices(),
     getSettings(),
@@ -42,6 +42,7 @@ export default async function AgendarPage({ searchParams }: { searchParams: Prom
             deposit_cents: depositFor(s.price_cents, settings.deposit_type, settings.deposit_value),
           }))}
           initialServiceId={services.some((s) => s.id === servico) ? servico! : null}
+          initialDate={/^\d{4}-\d{2}-\d{2}$/.test(dia ?? "") ? dia : undefined}
           prefill={prefill}
           policies={settings.policies}
         />

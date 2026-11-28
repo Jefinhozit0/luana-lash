@@ -22,19 +22,22 @@ function shiftMonth(ym: string, delta: number) {
 export default function SlotPicker({
   serviceId,
   ignoreId,
+  initialDate,
   value,
   onChange,
 }: {
   serviceId: string;
   ignoreId?: string;
+  initialDate?: string;
   value: { date: string; time: string } | null;
   onChange: (v: { date: string; time: string } | null) => void;
 }) {
   const today = todayKey();
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const preferredDate = initialDate && initialDate >= today ? initialDate : undefined;
+  const [month, setMonth] = useState((preferredDate ?? today).slice(0, 7));
   const [days, setDays] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState<string | null>(value?.date ?? null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(value?.date ?? preferredDate ?? null);
 
   useEffect(() => {
     const { first, last } = monthBounds(month);
@@ -48,7 +51,7 @@ export default function SlotPicker({
         if (cancelled) return;
         setDays(d.days ?? {});
         // Seleciona automaticamente o primeiro dia livre do mês
-        setSelectedDate((cur) => (cur && cur.startsWith(month) ? cur : Object.keys(d.days ?? {})[0] ?? null));
+        setSelectedDate((cur) => (cur && d.days?.[cur]?.length ? cur : Object.keys(d.days ?? {})[0] ?? null));
       })
       .finally(() => !cancelled && setLoading(false));
     return () => {

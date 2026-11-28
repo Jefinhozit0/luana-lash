@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { markDepositPaid, setAppointmentStatus } from "@/app/admin/actions";
-import { fmtDuration, fmtMoney, fmtPhone, timeKey, waLink } from "@/lib/format";
+import { fmtDateShort, fmtDuration, fmtMoney, fmtPhone, timeKey, waLink } from "@/lib/format";
 import { STATUS_LABEL, type AppointmentStatus, type AppointmentWithCustomer } from "@/lib/types";
 
 const STATUS_COLOR: Record<AppointmentStatus, string> = {
@@ -29,7 +29,7 @@ export default function AppointmentCard({
 }: {
   a: AppointmentWithCustomer;
   /** Mensagens prontas (geradas no servidor) para os botões de WhatsApp manual */
-  messages: { confirmation: string; reminder: string };
+  messages: { confirmation: string; reminder: string; depositExpired?: boolean; rebooked?: boolean };
   showDate?: string;
 }) {
   const [pending, start] = useTransition();
@@ -71,8 +71,18 @@ export default function AppointmentCard({
             <p className="mt-0.5 text-xs text-muted">{fmtPhone(a.customers.phone)}</p>
             {a.deposit_cents > 0 && (
               <p className={`mt-1 text-xs ${a.deposit_paid ? "text-ok/80" : "text-warn/90"}`}>
-                Sinal {fmtMoney(a.deposit_cents)} {a.deposit_paid ? "✓ pago" : "· pendente"}
+                Sinal {fmtMoney(a.deposit_cents)} {a.deposit_paid ? "✓ pago" : messages.depositExpired ? "· vencido" : "· pendente"}
               </p>
+            )}
+            {a.deposit_reminder_sent_at && <p className="mt-1 text-xs text-muted">Lembrete do Pix enviado em {fmtDateShort(a.deposit_reminder_sent_at)} às {timeKey(a.deposit_reminder_sent_at)}</p>}
+            {messages.depositExpired && a.payment_expires_at && (
+              <div className="mt-1 space-y-1 text-xs text-muted">
+                <p>Prazo encerrado em {fmtDateShort(a.payment_expires_at)} às {timeKey(a.payment_expires_at)}</p>
+                <p>{a.deposit_expiry_followup_sent_at
+                  ? `Aviso enviado em ${fmtDateShort(a.deposit_expiry_followup_sent_at)} às ${timeKey(a.deposit_expiry_followup_sent_at)}`
+                  : "Aviso de vencimento sem registro de envio"}</p>
+                {messages.rebooked && <p className="text-ok">Cliente confirmou outra reserva após o vencimento</p>}
+              </div>
             )}
             {a.notes && <p className="mt-2 rounded-lg bg-lilac/5 px-2.5 py-1.5 text-xs text-lilac-soft">“{a.notes}”</p>}
             {a.customers.notes && <p className="mt-1.5 text-xs text-muted">Ficha: {a.customers.notes}</p>}

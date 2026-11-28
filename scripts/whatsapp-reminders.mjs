@@ -4,7 +4,9 @@ import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { toDataURL } from "qrcode";
 import { setTimeout as delay } from "node:timers/promises";
-import { addDays, fmtDateLong, localToDate, normalizePhone, timeKey, todayKey } from "../src/lib/format.ts";
+import { addDays, fmtDateLong, isValidPhone, localToDate, normalizePhone, timeKey, todayKey } from "../src/lib/format.ts";
+import { siteUrl } from "../src/lib/site.ts";
+import { bookingPath, matchesWaitlistPeriod } from "../src/lib/booking-links.ts";
 import { APPOINTMENT_MESSAGES_FOLDER, queuedAppointmentMessageSchema, WHATSAPP_BUCKET } from "../src/lib/whatsapp-outbox.ts";
 
 const pairOnly = process.argv.includes("--pair");
@@ -172,6 +174,154 @@ async function sendAppointmentMessages() {
   }
 }
 
+async function sendExpiredDepositFollowups() {
+  if (!connected) return;
+  const site = siteUrl();
+  if (!site.startsWith("https://")) return;
+
+  const { error: expiryError } = await db.rpc("expire_pending_payments");
+  if (expiryError) throw expiryError;
+
+  const cutoff = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+  const { data: appointments, error } = await db.from("appointments")
+    .select("id, customer_id, service_id, service_name, payment_expires_at, customers(name, phone)")
+    .eq("status", "cancelled")
+    .eq("cancel_reason", "Pagamento do sinal não realizado no prazo")
+    .eq("deposit_paid", false)
+    .gte("payment_expires_at", cutoff)
+    .is("deposit_expiry_followup_sent_at", null)
+    .order("payment_expires_at");
+  if (error) throw error;
+
+  for (const appointment of appointments) {
+    if (!connected) break;
+    const client = socket;
+    try {
+      const phone = normalizePhone(appointment.customers?.phone ?? "");
+      if (!isValidPhone(phone)) continue;
+      const [target] = await client.onWhatsApp(phone) ?? [];
+      if (!target?.exists) continue;
+
+      const { data: newBooking, error: bookingError } = await db.from("appointments")
+        .select("id").eq("customer_id", appointment.customer_id)
+        .in("status", ["pending_payment", "confirmed"])
+        .gt("starts_at", new Date().toISOString()).limit(1).maybeSingle();
+      if (bookingError) throw bookingError;
+      if (newBooking || !connected || client !== socket) continue;
+
+      const { data: pending, error: pendingError } = await db.from("appointments")
+        .select("id").eq("id", appointment.id).eq("status", "cancelled")
+        .eq("deposit_paid", false).is("deposit_expiry_followup_sent_at", null).maybeSingle();
+      if (pendingError) throw pendingError;
+      if (!pending || !connected || client !== socket) continue;
+
+      const name = appointment.customers.name.trim().split(/\s+/)[0];
+      const message = [
+        `Oi, ${name}! O prazo para pagar o sinal de ${appointment.service_name} terminou e o horário foi liberado. 💜`,
+        "",
+        `Se quiser escolher outro horário, veja a agenda: ${site}${bookingPath(appointment.service_id)}`,
+      ].join("\n");
+      const messageId = "3EB1" + appointment.id.replaceAll("-", "").toUpperCase();
+      if (!await client.sendMessage(target.jid, { text: message }, { messageId })) throw new Error("Envio sem retorno");
+
+      const { error: updateError } = await db.from("appointments")
+        .update({ deposit_expiry_followup_sent_at: new Date().toISOString() }).eq("id", appointment.id);
+      if (updateError) {
+        console.error("Follow-up enviado, mas o registro falhou. Rotina interrompida para evitar repetição.");
+        process.exit(1);
+      }
+      await delay(3000);
+    } catch {
+      console.error("Falha ao processar um follow-up de sinal vencido. A rotina tentará novamente.");
+    }
+  }
+}
+
+async function sendDepositReminders() {
+  const site = siteUrl();
+  if (!connected || !site.startsWith("https://")) return;
+
+  const { data: appointments, error } = await db.from("appointments")
+    .select("id, manage_token, service_name, payment_expires_at, customers(name, phone)")
+    .eq("status", "pending_payment").eq("deposit_paid", false)
+    .is("deposit_reminder_sent_at", null)
+    .gt("payment_expires_at", new Date().toISOString())
+    .lte("payment_expires_at", new Date(Date.now() + 10 * 60_000).toISOString());
+  if (error) throw error;
+
+  for (const appointment of appointments) {
+    if (!connected) return;
+    const client = socket;
+    try {
+      const phone = normalizePhone(appointment.customers?.phone ?? "");
+      if (!isValidPhone(phone)) continue;
+      const [target] = await client.onWhatsApp(phone) ?? [];
+      if (!target?.exists) continue;
+      const { data: pending, error } = await db.from("appointments")
+        .select("id").eq("id", appointment.id).eq("status", "pending_payment")
+        .eq("deposit_paid", false).is("deposit_reminder_sent_at", null)
+        .gt("payment_expires_at", new Date().toISOString()).maybeSingle();
+      if (error) throw error;
+      if (!pending || !connected || client !== socket) continue;
+
+      const name = appointment.customers.name.trim().split(/\s+/)[0];
+      const expires = timeKey(appointment.payment_expires_at);
+      const message = `Oi, ${name}! O Pix do sinal de ${appointment.service_name} vence às ${expires}. 💜\n\nPara manter seu horário, pague pelo link: ${site}/agendamento/${appointment.id}?t=${appointment.manage_token}`;
+      await sendAndRecord(client, target.jid, message, "3EB2", "appointments", appointment.id, "deposit_reminder_sent_at");
+    } catch {
+      console.error("Falha ao processar um lembrete de sinal. A rotina tentará novamente.");
+    }
+  }
+}
+
+async function sendWaitlistNotices() {
+  const site = siteUrl();
+  if (!connected || !site.startsWith("https://")) return;
+  const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const { data: entries, error } = await db.from("waitlist_entries")
+    .select("id, service_id, phone, period, services(name, active)").is("notified_at", null)
+    .gte("created_at", cutoff).order("created_at");
+  if (error) throw error;
+  const availability = new Map();
+  const from = todayKey();
+  const to = addDays(from, 6);
+
+  for (const entry of entries) {
+    if (!connected) return;
+    if (!entry.services?.active) continue;
+    const client = socket;
+    try {
+      if (!availability.has(entry.service_id)) {
+        const query = new URLSearchParams({ serviceId: entry.service_id, from, to });
+        const response = await fetch(`${site}/api/availability?${query}`, { signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error("Agenda indisponível");
+        const { days } = await response.json();
+        availability.set(entry.service_id, days);
+      }
+      const days = availability.get(entry.service_id);
+      const day = Object.keys(days).find((key) => days[key].some((time) => matchesWaitlistPeriod(time, entry.period)));
+      if (!day) continue;
+      const [target] = await client.onWhatsApp(entry.phone) ?? [];
+      if (!target?.exists || !connected || client !== socket) continue;
+      const message = `Oi! Abriu um horário para ${entry.services.name} no período que você escolheu. 💜\n\nConfira a disponibilidade e reserve aqui: ${site}${bookingPath(entry.service_id, day)}`;
+      await sendAndRecord(client, target.jid, message, "3EB3", "waitlist_entries", entry.id, "notified_at");
+    } catch {
+      console.error("Falha ao processar um aviso da lista de espera. A rotina tentará novamente.");
+    }
+  }
+}
+
+async function sendAndRecord(client, jid, text, prefix, table, id, column) {
+  const messageId = prefix + id.replaceAll("-", "").toUpperCase();
+  if (!await client.sendMessage(jid, { text }, { messageId })) throw new Error("Envio sem retorno");
+  const { error } = await db.from(table).update({ [column]: new Date().toISOString() }).eq("id", id);
+  if (error) {
+    console.error("Aviso enviado, mas o registro falhou. Rotina interrompida para evitar repetição.");
+    process.exit(1);
+  }
+  await delay(3000);
+}
+
 async function sendReminders() {
   if (!connected || timeKey(new Date()) < "09:00") return;
 
@@ -248,10 +398,12 @@ while (!pairOnly && !controller.signal.aborted) {
   }
   if (Date.now() >= nextReminderCheckAt) {
     nextReminderCheckAt = Date.now() + 60_000;
-    try {
-      await sendReminders();
-    } catch {
-      console.error("Falha ao consultar os lembretes. A rotina tentará novamente.");
+    for (const send of [sendDepositReminders, sendExpiredDepositFollowups, sendWaitlistNotices, sendReminders]) {
+      try {
+        await send();
+      } catch {
+        console.error(`Falha ao executar ${send.name}. A rotina tentará novamente.`);
+      }
     }
   }
   await delay(15_000, undefined, { signal: controller.signal }).catch(() => {});

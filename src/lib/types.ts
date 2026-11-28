@@ -70,6 +70,8 @@ export type Appointment = {
   source: "online" | "admin";
   manage_token: string;
   reminder_sent_at: string | null;
+  deposit_reminder_sent_at?: string | null;
+  deposit_expiry_followup_sent_at?: string | null;
   maintenance_reminder_sent_at: string | null;
   cancelled_at: string | null;
   cancel_reason: string | null;
