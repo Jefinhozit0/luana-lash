@@ -1,8 +1,11 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { getSettings } from "./data";
-import { fmtDateLong, fmtMoney, timeKey } from "./format";
+import { fmtDateLong, fmtMoney, isValidPhone, normalizePhone, timeKey } from "./format";
+import { db } from "./supabase/admin";
 import type { Appointment, Customer } from "./types";
 import { sendWhatsApp } from "./whatsapp";
+import { CONFIRMATION_FOLDER, WHATSAPP_BUCKET, type QueuedConfirmation } from "./whatsapp-outbox";
 import { siteUrl } from "./site";
 
 const site = siteUrl;
@@ -49,13 +52,28 @@ export function maintenanceMessage(c: Customer) {
 }
 
 export async function notifyConfirmed(a: Appointment, c: Customer) {
-  const settings = await getSettings();
-  await sendWhatsApp(c.phone, confirmationMessage(a, c, settings.address));
-  if (settings.whatsapp) {
-    await sendWhatsApp(
-      settings.whatsapp,
-      `📌 Novo agendamento confirmado\n${c.name} · ${a.service_name}\n${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`,
-    );
+  try {
+    const settings = await getSettings();
+    const customerPhone = normalizePhone(c.phone);
+    const businessPhone = normalizePhone(settings.whatsapp);
+    const messages = [{ phone: customerPhone, message: confirmationMessage(a, c, settings.address) }];
+    if (businessPhone && businessPhone !== customerPhone) {
+      messages.push({
+        phone: businessPhone,
+        message: `📌 Novo agendamento confirmado\n${c.name} · ${a.service_name}\n${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`,
+      });
+    }
+
+    const bucket = db().storage.from(WHATSAPP_BUCKET);
+    for (const { phone, message } of messages) {
+      if (!isValidPhone(phone)) continue;
+      const payload: QueuedConfirmation = { appointmentId: a.id, startsAt: a.starts_at, phone, message };
+      const path = `${CONFIRMATION_FOLDER}/${Date.now()}-${randomUUID()}.json`;
+      const { error } = await bucket.upload(path, JSON.stringify(payload), { contentType: "application/json" });
+      if (error) console.error("[whatsapp] Falha ao colocar a confirmação na fila.", a.id, error.name);
+    }
+  } catch {
+    console.error("[whatsapp] Falha ao preparar a confirmação.", a.id);
   }
 }
 
