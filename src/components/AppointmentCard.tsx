@@ -82,6 +82,7 @@ export default function AppointmentCard({
                   ? `Aviso enviado em ${fmtDateShort(a.deposit_expiry_followup_sent_at)} às ${timeKey(a.deposit_expiry_followup_sent_at)}`
                   : "Aviso de vencimento sem registro de envio"}</p>
                 {messages.rebooked && <p className="text-ok">Cliente confirmou outra reserva após o vencimento</p>}
+                {a.deposit_paid && <p className="text-warn">Pix recebido. Revise o atendimento com a cliente.</p>}
               </div>
             )}
             {a.notes && <p className="mt-2 rounded-lg bg-lilac/5 px-2.5 py-1.5 text-xs text-lilac-soft">“{a.notes}”</p>}

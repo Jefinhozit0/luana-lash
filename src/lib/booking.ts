@@ -121,7 +121,11 @@ export async function createOnlineBooking(input: {
 }
 
 /** Marca o sinal como pago e confirma (idempotente — webhook e painel podem chamar). */
-export async function confirmPayment(appointmentId: string, payment?: Awaited<ReturnType<typeof getPayment>>) {
+export async function confirmPayment(
+  appointmentId: string,
+  payment?: Awaited<ReturnType<typeof getPayment>>,
+  expiredReason?: string,
+) {
   if (payment && (
     payment.status !== "approved" ||
     payment.externalReference !== appointmentId ||
@@ -131,7 +135,8 @@ export async function confirmPayment(appointmentId: string, payment?: Awaited<Re
     payment.amountCents <= 0
   )) return false;
 
-  let query = db()
+  const supabase = db();
+  let query = supabase
     .from("appointments")
     .update({ status: "confirmed", deposit_paid: true, payment_expires_at: null })
     .eq("id", appointmentId)
@@ -142,7 +147,25 @@ export async function confirmPayment(appointmentId: string, payment?: Awaited<Re
     .maybeSingle();
   if (error) throw error;
   if (data) await notifyConfirmed(data as Appointment, (data as { customers: Customer }).customers);
-  return Boolean(data);
+  if (data || !payment || !expiredReason) return Boolean(data);
+
+  const expired = () => supabase.from("appointments")
+    .update({ deposit_paid: true, status: "confirmed", payment_expires_at: null, cancelled_at: null, cancel_reason: null })
+    .eq("id", appointmentId).eq("payment_id", payment.id).eq("deposit_cents", payment.amountCents)
+    .eq("status", "cancelled").eq("cancel_reason", expiredReason).eq("deposit_paid", false);
+  const recovered = await expired().gt("starts_at", new Date().toISOString()).select("*, customers(*)").maybeSingle();
+  if (recovered.error && recovered.error.code !== "23P01") throw recovered.error;
+  if (recovered.data) {
+    await notifyConfirmed(recovered.data as Appointment, (recovered.data as { customers: Customer }).customers);
+    return true;
+  }
+
+  const { error: reviewError } = await supabase.from("appointments")
+    .update({ deposit_paid: true })
+    .eq("id", appointmentId).eq("payment_id", payment.id).eq("deposit_cents", payment.amountCents)
+    .eq("status", "cancelled").eq("cancel_reason", expiredReason).eq("deposit_paid", false);
+  if (reviewError) throw reviewError;
+  return false;
 }
 
 export async function cancelAppointment(id: string, reason: string, byClient: boolean) {

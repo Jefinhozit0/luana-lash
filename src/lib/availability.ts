@@ -16,8 +16,8 @@ export async function getAvailability(
   ignoreAppointmentId?: string,
 ): Promise<Record<string, string[]>> {
   const supabase = db();
-  // Limpeza dos Pix vencidos roda em paralelo; a consulta abaixo já ignora os vencidos.
-  const cleanup = supabase.rpc("expire_pending_payments");
+  // Aguarda a limpeza para oferecer somente horários que o banco permite reservar.
+  await supabase.rpc("expire_pending_payments");
   const [settings, hours] = await Promise.all([getSettings(), getBusinessHours()]);
 
   // Respeita a antecedência máxima
@@ -30,16 +30,14 @@ export async function getAvailability(
   const rangeStart = localToDate(from, "00:00").toISOString();
   const rangeEnd = localToDate(addDays(to, 1), "00:00").toISOString();
 
-  const nowIso = new Date().toISOString();
   const [{ data: appts }, { data: offs }] = await Promise.all([
     supabase
       .from("appointments")
       .select("id, starts_at, ends_at")
-      .or(`status.eq.confirmed,and(status.eq.pending_payment,or(payment_expires_at.is.null,payment_expires_at.gt.${nowIso}))`)
+      .in("status", ["confirmed", "pending_payment"])
       .lt("starts_at", rangeEnd)
       .gt("ends_at", rangeStart),
     supabase.from("time_off").select("starts_at, ends_at").lt("starts_at", rangeEnd).gt("ends_at", rangeStart),
-    cleanup,
   ]);
 
   const buffer = settings.buffer_min * 60_000;

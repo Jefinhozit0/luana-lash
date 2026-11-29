@@ -158,7 +158,10 @@ async function sendAppointmentMessages() {
         if (!connected || client !== socket) return;
         const depositExpired = event === "deposit_pending" && appointment?.payment_expires_at &&
           Date.parse(appointment.payment_expires_at) <= Date.now();
-        if (appointment && target?.exists && !depositExpired) {
+        const paymentChecked = event !== "deposit_pending" || (
+          appointment && target?.exists && !depositExpired && await reconcilePixOnSite(appointmentId) === "awaiting"
+        );
+        if (appointment && target?.exists && !depositExpired && paymentChecked && connected && client === socket) {
           const messageId = "3EB0" + key.replaceAll("-", "").toUpperCase();
           if (!await client.sendMessage(target.jid, { text: message }, { messageId })) throw new Error("Envio sem retorno");
           sentMessages.add(key);
@@ -214,6 +217,7 @@ async function sendExpiredDepositFollowups() {
         .eq("deposit_paid", false).is("deposit_expiry_followup_sent_at", null).maybeSingle();
       if (pendingError) throw pendingError;
       if (!pending || !connected || client !== socket) continue;
+      if (await reconcilePixOnSite(appointment.id) !== "expired" || !connected || client !== socket) continue;
 
       const name = appointment.customers.name.trim().split(/\s+/)[0];
       const message = [
@@ -263,6 +267,7 @@ async function sendDepositReminders() {
         .gt("payment_expires_at", new Date().toISOString()).maybeSingle();
       if (error) throw error;
       if (!pending || !connected || client !== socket) continue;
+      if (await reconcilePixOnSite(appointment.id) !== "awaiting" || !connected || client !== socket) continue;
 
       const name = appointment.customers.name.trim().split(/\s+/)[0];
       const expires = timeKey(appointment.payment_expires_at);
@@ -320,6 +325,19 @@ async function sendAndRecord(client, jid, text, prefix, table, id, column) {
     process.exit(1);
   }
   await delay(3000);
+}
+
+async function reconcilePixOnSite(appointmentId) {
+  const site = siteUrl();
+  if (!site.startsWith("https://") || !process.env.CRON_SECRET) throw new Error("Conciliação Pix não configurada");
+  const response = await fetch(`${site}/api/cron/reconcile-pix`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}`, "Content-Type": "application/json" },
+    body: JSON.stringify(appointmentId ? { appointmentId } : {}),
+    signal: AbortSignal.timeout(appointmentId ? 10_000 : 70_000),
+  });
+  if (!response.ok) throw new Error("Conciliação Pix indisponível");
+  return (await response.json()).payment;
 }
 
 async function sendReminders() {
@@ -398,7 +416,7 @@ while (!pairOnly && !controller.signal.aborted) {
   }
   if (Date.now() >= nextReminderCheckAt) {
     nextReminderCheckAt = Date.now() + 60_000;
-    for (const send of [sendDepositReminders, sendExpiredDepositFollowups, sendWaitlistNotices, sendReminders]) {
+    for (const send of [reconcilePixOnSite, sendDepositReminders, sendExpiredDepositFollowups, sendWaitlistNotices, sendReminders]) {
       try {
         await send();
       } catch {

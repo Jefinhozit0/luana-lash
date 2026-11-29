@@ -4,6 +4,7 @@ import { getSettings } from "@/lib/data";
 import { addDays, localToDate, todayKey } from "@/lib/format";
 import { maintenanceMessage, reminderMessage } from "@/lib/notify";
 import { sendWhatsApp } from "@/lib/whatsapp";
+import { reconcileOutstandingPix } from "@/lib/pix-reconciliation";
 import type { Appointment, Customer } from "@/lib/types";
 
 /**
@@ -14,12 +15,13 @@ import type { Appointment, Customer } from "@/lib/types";
  *  4. lembrete de manutenção (X dias após o último atendimento, se ela não tiver nada marcado)
  */
 export async function GET(req: NextRequest) {
-  if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const supabase = db();
   const settings = await getSettings();
   await supabase.rpc("expire_pending_payments");
+  await reconcileOutstandingPix().catch(() => console.error("[pix] Falha na conciliação diária."));
 
   await supabase
     .from("appointments")

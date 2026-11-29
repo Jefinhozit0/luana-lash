@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/supabase/admin";
-import { confirmPayment } from "@/lib/booking";
-import { getPayment, mercadoPagoEnabled } from "@/lib/payments";
+import { reconcilePix } from "@/lib/pix-reconciliation";
 
 // Consultado pela página do Pix a cada poucos segundos.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -17,11 +16,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!data || data.manage_token !== token) return NextResponse.json({ error: "Não encontrado" }, { status: 404 });
 
   // Plano B caso o webhook atrase: consulta o Mercado Pago diretamente
-  if (data.status === "pending_payment" && data.payment_id && mercadoPagoEnabled()) {
+  if (data.status === "pending_payment" && data.payment_id) {
     try {
-      const payment = await getPayment(data.payment_id);
-      if (await confirmPayment(id, payment)) {
-        return NextResponse.json({ status: "confirmed" });
+      const payment = await reconcilePix(id);
+      if (payment === "paid" || payment === "expired") {
+        const { data: updated } = await supabase.from("appointments").select("status").eq("id", id).maybeSingle();
+        return NextResponse.json({ status: updated?.status ?? data.status });
       }
     } catch (e) {
       console.error(e);

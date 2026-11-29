@@ -55,11 +55,12 @@ export async function getPayment(id: string) {
   const res = await fetch(`${MP_API}/v1/payments/${id}`, {
     headers: { Authorization: `Bearer ${process.env.MP_ACCESS_TOKEN}` },
     cache: "no-store",
+    signal: AbortSignal.timeout(6000),
   });
   if (!res.ok) throw new Error(`Mercado Pago: ${res.status}`);
   const data = await res.json();
   return {
-    id,
+    id: String(data.id),
     status: data.status,
     externalReference: data.external_reference,
     amountCents: Math.round(Number(data.transaction_amount) * 100),
