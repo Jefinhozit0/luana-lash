@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { addDays, fmtDateLong, isValidPhone, localToDate, normalizePhone, timeKey, todayKey } from "../src/lib/format.ts";
 import { siteUrl } from "../src/lib/site.ts";
 import { bookingPath, matchesWaitlistPeriod } from "../src/lib/booking-links.ts";
+import { signPixWorkerRequest } from "../src/lib/pix-worker-auth.ts";
 import { APPOINTMENT_MESSAGES_FOLDER, queuedAppointmentMessageSchema, WHATSAPP_BUCKET } from "../src/lib/whatsapp-outbox.ts";
 
 const pairOnly = process.argv.includes("--pair");
@@ -329,11 +330,17 @@ async function sendAndRecord(client, jid, text, prefix, table, id, column) {
 
 async function reconcilePixOnSite(appointmentId) {
   const site = siteUrl();
-  if (!site.startsWith("https://") || !process.env.CRON_SECRET) throw new Error("Conciliação Pix não configurada");
+  if (!site.startsWith("https://") || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("Conciliação Pix não configurada");
+  const body = JSON.stringify(appointmentId ? { appointmentId } : {});
+  const timestamp = String(Date.now());
   const response = await fetch(`${site}/api/cron/reconcile-pix`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}`, "Content-Type": "application/json" },
-    body: JSON.stringify(appointmentId ? { appointmentId } : {}),
+    headers: {
+      "Content-Type": "application/json",
+      "X-Pix-Worker-Timestamp": timestamp,
+      "X-Pix-Worker-Signature": signPixWorkerRequest(SUPABASE_SERVICE_ROLE_KEY, timestamp, body),
+    },
+    body,
     signal: AbortSignal.timeout(appointmentId ? 10_000 : 70_000),
   });
   if (!response.ok) throw new Error("Conciliação Pix indisponível");
