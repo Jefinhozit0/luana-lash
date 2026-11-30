@@ -43,7 +43,10 @@ export default async function AdminHome() {
 
   const monthToDate = month.filter((a) => Date.parse(a.starts_at) < Date.parse(tomorrowIso));
   const todays = monthToDate.filter((a) => a.status !== "cancelled" && dateKey(a.starts_at) === today);
-  const activeMonth = month.filter((a) => a.status !== "cancelled" && a.status !== "no_show");
+  const now = Date.now();
+  const scheduledMonth = month.filter((a) =>
+    (a.status === "confirmed" || a.status === "pending_payment") && Date.parse(a.starts_at) >= now,
+  );
   const done = monthToDate.filter((a) => a.status === "completed" || a.status === "confirmed");
   const revenue = done.reduce((s, a) => s + a.price_cents, 0);
   const noShows = monthToDate.filter((a) => a.status === "no_show").length;
@@ -78,7 +81,7 @@ export default async function AdminHome() {
 
       <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
         <Stat label="Hoje" value={activeToday.length} hint="atendimentos" accent />
-        <Stat label="Mês atual" value={activeMonth.length} hint="atendimentos" />
+        <Stat label="Marcados neste mês" value={scheduledMonth.length} hint="atendimentos futuros" />
         <Stat label="Faturamento do mês" value={fmtMoney(revenue)} hint={`${done.length} atendimentos`} />
         <Stat label="Novas clientes" value={newCustomers ?? 0} hint={`${noShows} falta(s) no mês`} />
       </div>
