@@ -4,7 +4,7 @@ import PageHeader from "@/components/PageHeader";
 import { Sparkle } from "@/components/Decor";
 import { getAppointmentsBetween, withMessages } from "@/lib/admin-data";
 import { db } from "@/lib/supabase/admin";
-import { addDays, fmtDateLong, fmtDateShort, fmtMoney, localToDate, todayKey } from "@/lib/format";
+import { addDays, dateKey, fmtDateLong, fmtDateShort, fmtMoney, localToDate, todayKey } from "@/lib/format";
 import { mercadoPagoEnabled } from "@/lib/payments";
 import { whatsappEnabled } from "@/lib/whatsapp";
 import type { AppointmentWithCustomer } from "@/lib/types";
@@ -28,20 +28,25 @@ function greeting() {
 export default async function AdminHome() {
   const today = todayKey();
   const monthStart = `${today.slice(0, 7)}-01`;
+  const [year, monthNumber] = monthStart.split("-").map(Number);
+  const nextMonth = dateKey(new Date(Date.UTC(year, monthNumber, 1, 12)));
+  const monthStartIso = localToDate(monthStart, "00:00").toISOString();
+  const tomorrowIso = localToDate(addDays(today, 1), "00:00").toISOString();
   const supabase = db();
   await supabase.rpc("expire_pending_payments");
 
-  const [todays, week, month, { data: pending }, { count: newCustomers }] = await Promise.all([
-    getAppointmentsBetween(localToDate(today, "00:00").toISOString(), localToDate(addDays(today, 1), "00:00").toISOString(), false),
-    getAppointmentsBetween(localToDate(today, "00:00").toISOString(), localToDate(addDays(today, 7), "00:00").toISOString(), false),
-    getAppointmentsBetween(localToDate(monthStart, "00:00").toISOString(), localToDate(addDays(today, 1), "00:00").toISOString(), true),
+  const [month, { data: pending }, { count: newCustomers }] = await Promise.all([
+    getAppointmentsBetween(monthStartIso, localToDate(nextMonth, "00:00").toISOString()),
     supabase.from("appointments").select("*, customers(*)").eq("status", "pending_payment").order("starts_at"),
-    supabase.from("customers").select("id", { count: "exact", head: true }).gte("created_at", localToDate(monthStart, "00:00").toISOString()),
+    supabase.from("customers").select("id", { count: "exact", head: true }).gte("created_at", monthStartIso),
   ]);
 
-  const done = month.filter((a) => a.status === "completed" || a.status === "confirmed");
+  const monthToDate = month.filter((a) => Date.parse(a.starts_at) < Date.parse(tomorrowIso));
+  const todays = monthToDate.filter((a) => a.status !== "cancelled" && dateKey(a.starts_at) === today);
+  const activeMonth = month.filter((a) => a.status !== "cancelled" && a.status !== "no_show");
+  const done = monthToDate.filter((a) => a.status === "completed" || a.status === "confirmed");
   const revenue = done.reduce((s, a) => s + a.price_cents, 0);
-  const noShows = month.filter((a) => a.status === "no_show").length;
+  const noShows = monthToDate.filter((a) => a.status === "no_show").length;
   const activeToday = todays.filter((a) => a.status !== "no_show");
   const [pendingItems, todayItems] = await Promise.all([
     withMessages((pending ?? []) as AppointmentWithCustomer[]),
@@ -73,7 +78,7 @@ export default async function AdminHome() {
 
       <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
         <Stat label="Hoje" value={activeToday.length} hint="atendimentos" accent />
-        <Stat label="Próx. 7 dias" value={week.length} hint="atendimentos" />
+        <Stat label="Mês atual" value={activeMonth.length} hint="atendimentos" />
         <Stat label="Faturamento do mês" value={fmtMoney(revenue)} hint={`${done.length} atendimentos`} />
         <Stat label="Novas clientes" value={newCustomers ?? 0} hint={`${noShows} falta(s) no mês`} />
       </div>
