@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "./supabase/admin";
 import { getSettings } from "./data";
 import { confirmationMessage, reminderMessage } from "./notify";
+import { addDays, dateKey, localToDate } from "./format";
 import type { AppointmentWithCustomer } from "./types";
 
 export async function getAppointmentsBetween(fromIso: string, toIso: string, includeCancelled = true) {
@@ -15,6 +16,41 @@ export async function getAppointmentsBetween(fromIso: string, toIso: string, inc
   const { data, error } = await q;
   if (error) throw error;
   return data as AppointmentWithCustomer[];
+}
+
+export function dashboardPeriod(now = new Date()) {
+  const today = dateKey(now);
+  const [year, month] = today.split("-").map(Number);
+  const nextMonth = dateKey(new Date(Date.UTC(year, month, 1, 12)));
+  return {
+    now,
+    today,
+    monthStart: localToDate(`${today.slice(0, 7)}-01`, "00:00").toISOString(),
+    monthEnd: localToDate(nextMonth, "00:00").toISOString(),
+    tomorrow: localToDate(addDays(today, 1), "00:00"),
+  };
+}
+
+export async function getDashboardAppointments(period: ReturnType<typeof dashboardPeriod>) {
+  const month = await getAppointmentsBetween(period.monthStart, period.monthEnd);
+  const throughToday = month.filter((a) => Date.parse(a.starts_at) < period.tomorrow.getTime());
+  const today = throughToday.filter((a) => a.status !== "cancelled" && dateKey(a.starts_at) === period.today);
+  return {
+    today,
+    activeToday: today.filter((a) => a.status !== "no_show"),
+    scheduled: month.filter((a) =>
+      (a.status === "confirmed" || a.status === "pending_payment") && Date.parse(a.starts_at) >= period.now.getTime(),
+    ),
+    revenue: throughToday.filter((a) => a.status === "completed" || a.status === "confirmed"),
+    absences: throughToday.filter((a) => a.status === "no_show"),
+  };
+}
+
+export function newDashboardCustomers(period: ReturnType<typeof dashboardPeriod>, countOnly = false) {
+  return db().from("customers")
+    .select("id, name, created_at", { count: "exact", head: countOnly })
+    .gte("created_at", period.monthStart)
+    .lt("created_at", period.monthEnd);
 }
 
 /** Anexa as mensagens prontas de WhatsApp usadas nos botões manuais. */

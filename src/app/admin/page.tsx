@@ -2,21 +2,22 @@ import Link from "next/link";
 import AppointmentCard from "@/components/AppointmentCard";
 import PageHeader from "@/components/PageHeader";
 import { Sparkle } from "@/components/Decor";
-import { getAppointmentsBetween, withMessages } from "@/lib/admin-data";
+import { dashboardPeriod, getDashboardAppointments, newDashboardCustomers, withMessages } from "@/lib/admin-data";
 import { db } from "@/lib/supabase/admin";
-import { addDays, dateKey, fmtDateLong, fmtDateShort, fmtMoney, localToDate, todayKey } from "@/lib/format";
+import { fmtDateLong, fmtDateShort, fmtMoney } from "@/lib/format";
 import { mercadoPagoEnabled } from "@/lib/payments";
 import { whatsappEnabled } from "@/lib/whatsapp";
 import type { AppointmentWithCustomer } from "@/lib/types";
 
-function Stat({ label, value, hint, accent }: { label: string; value: string | number; hint?: string; accent?: boolean }) {
+function Stat({ href, label, value, hint, accent }: { href: string; label: string; value: string | number; hint?: string; accent?: boolean }) {
   return (
-    <div className={`card spot relative overflow-hidden p-5 ${accent ? "card-glow" : ""}`}>
-      <Sparkle size={60} className="absolute -top-4 -right-4 text-lilac/[0.06]" />
+    <Link href={href} prefetch={false} className={`card spot group relative block overflow-hidden p-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lilac ${accent ? "card-glow" : ""}`}>
+      <Sparkle size={60} className="pointer-events-none absolute -top-4 -right-4 text-lilac/[0.06]" />
       <p className="text-[0.68rem] tracking-[0.2em] text-muted uppercase">{label}</p>
       <p className={`mt-3 font-serif text-3xl md:text-4xl ${accent ? "text-lilac-metal" : "text-metal"}`}>{value}</p>
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
-    </div>
+      <span aria-hidden className="mt-3 block text-xs text-lilac group-hover:underline">Ver detalhes →</span>
+    </Link>
   );
 }
 
@@ -26,31 +27,18 @@ function greeting() {
 }
 
 export default async function AdminHome() {
-  const today = todayKey();
-  const monthStart = `${today.slice(0, 7)}-01`;
-  const [year, monthNumber] = monthStart.split("-").map(Number);
-  const nextMonth = dateKey(new Date(Date.UTC(year, monthNumber, 1, 12)));
-  const monthStartIso = localToDate(monthStart, "00:00").toISOString();
-  const tomorrowIso = localToDate(addDays(today, 1), "00:00").toISOString();
+  const period = dashboardPeriod();
   const supabase = db();
   await supabase.rpc("expire_pending_payments");
 
-  const [month, { data: pending }, { count: newCustomers }] = await Promise.all([
-    getAppointmentsBetween(monthStartIso, localToDate(nextMonth, "00:00").toISOString()),
+  const [{ today: todays, activeToday, scheduled, revenue: done, absences }, { data: pending }, { count: newCustomers, error: customersError }] = await Promise.all([
+    getDashboardAppointments(period),
     supabase.from("appointments").select("*, customers(*)").eq("status", "pending_payment").order("starts_at"),
-    supabase.from("customers").select("id", { count: "exact", head: true }).gte("created_at", monthStartIso),
+    newDashboardCustomers(period, true),
   ]);
 
-  const monthToDate = month.filter((a) => Date.parse(a.starts_at) < Date.parse(tomorrowIso));
-  const todays = monthToDate.filter((a) => a.status !== "cancelled" && dateKey(a.starts_at) === today);
-  const now = Date.now();
-  const scheduledMonth = month.filter((a) =>
-    (a.status === "confirmed" || a.status === "pending_payment") && Date.parse(a.starts_at) >= now,
-  );
-  const done = monthToDate.filter((a) => a.status === "completed" || a.status === "confirmed");
+  if (customersError) throw customersError;
   const revenue = done.reduce((s, a) => s + a.price_cents, 0);
-  const noShows = monthToDate.filter((a) => a.status === "no_show").length;
-  const activeToday = todays.filter((a) => a.status !== "no_show");
   const [pendingItems, todayItems] = await Promise.all([
     withMessages((pending ?? []) as AppointmentWithCustomer[]),
     withMessages(todays),
@@ -80,10 +68,10 @@ export default async function AdminHome() {
       )}
 
       <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-        <Stat label="Hoje" value={activeToday.length} hint="atendimentos" accent />
-        <Stat label="Marcados neste mês" value={scheduledMonth.length} hint="atendimentos futuros" />
-        <Stat label="Faturamento do mês" value={fmtMoney(revenue)} hint={`${done.length} atendimentos`} />
-        <Stat label="Novas clientes" value={newCustomers ?? 0} hint={`${noShows} falta(s) no mês`} />
+        <Stat href="/admin/indicadores/hoje" label="Hoje" value={activeToday.length} hint="atendimentos" accent />
+        <Stat href="/admin/indicadores/marcados" label="Marcados neste mês" value={scheduled.length} hint="atendimentos futuros" />
+        <Stat href="/admin/indicadores/faturamento" label="Faturamento do mês" value={fmtMoney(revenue)} hint={`${done.length} atendimentos`} />
+        <Stat href="/admin/indicadores/novas-clientes" label="Novas clientes" value={newCustomers ?? 0} hint={`${absences.length} falta(s) no mês`} />
       </div>
 
       {pendingItems.length > 0 && (
