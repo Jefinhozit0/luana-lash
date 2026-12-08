@@ -6,11 +6,20 @@ import PageHeader from "@/components/PageHeader";
 import { fmtDateShort, fmtDateTime, fmtMoney, fmtPhone, waLink } from "@/lib/format";
 import { STATUS_LABEL, type Appointment, type Customer } from "@/lib/types";
 import { saveCustomer } from "../../actions";
+import { requireAdmin } from "@/lib/auth";
+import LashMapForm from "./LashMapForm";
+import { lashMapSchema } from "./lash-map";
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
-  const { data } = await db().from("customers").select("*, appointments(*)").eq("id", id).maybeSingle();
+  const database = db();
+  const [{ data }, lashMap] = await Promise.all([
+    database.from("customers").select("*, appointments(*)").eq("id", id).maybeSingle(),
+    database.from("customer_lash_maps").select("mapping").eq("customer_id", id).maybeSingle(),
+  ]);
   if (!data) notFound();
+  const parsedMap = lashMapSchema.safeParse(lashMap.data?.mapping);
   const c = data as Customer & { appointments: Appointment[] };
   const appts = [...c.appointments].sort((a, b) => b.starts_at.localeCompare(a.starts_at));
   const done = appts.filter((a) => a.status === "completed");
@@ -60,6 +69,15 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             </div>
           </div>
         </ActionForm>
+      </section>
+
+      <section aria-labelledby="lash-map-title" className="card mb-6 p-5 md:p-6">
+        <h2 id="lash-map-title" className="mb-3 font-serif text-2xl">Mapa de cílios</h2>
+        {lashMap.error || (lashMap.data && !parsedMap.success) ? (
+          <p className="text-sm text-danger">Não foi possível carregar o mapa. Atualize a página para tentar novamente.</p>
+        ) : (
+          <LashMapForm key={c.id} customerId={c.id} initialMap={parsedMap.data} />
+        )}
       </section>
 
       <section className="card rise p-5 md:p-6" style={{ "--d": "400ms" } as React.CSSProperties}>
