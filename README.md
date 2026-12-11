@@ -81,6 +81,18 @@ Sem Mercado Pago, a cliente vê a chave Pix das Configurações e um botão para
 
 Sem Z-API, nada quebra: o painel mostra botões "WhatsApp" que abrem a conversa com a mensagem pronta.
 
+### Notificações no dispositivo
+
+Aplique a [migração de Web Push](supabase/migrations/20261211000000_web_push.sql) no Supabase.
+Gere um par VAPID com `npx web-push generate-vapid-keys` e configure `WEB_PUSH_PUBLIC_KEY`,
+`WEB_PUSH_PRIVATE_KEY` e `WEB_PUSH_SUBJECT` no ambiente do site. Use um e-mail de contato
+no formato `mailto:contato@seudominio.com.br`. Mantenha a chave privada no servidor
+e use o mesmo par de chaves nos próximos deploys para preservar as inscrições.
+
+Em produção, o site precisa de HTTPS. No iPhone ou iPad, adicione o site à Tela de Início
+e abra pelo ícone. Entre na conta e toque em **Ativar notificações** em **Minha conta**
+ou no **Painel**. A permissão é concedida em cada dispositivo.
+
 ## Estrutura
 ```
 supabase/schema.sql          banco, regras e dados iniciais

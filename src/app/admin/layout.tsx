@@ -3,6 +3,8 @@ import Link from "next/link";
 import AdminNav from "@/components/AdminNav";
 import PointerGlow from "@/components/PointerGlow";
 import { requireAdmin } from "@/lib/auth";
+import PushNotifications from "@/components/PushNotifications";
+import { pushPublicKey } from "@/lib/push";
 import { signOut } from "@/app/(site)/auth-actions";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +55,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </aside>
 
-      <main className="min-w-0 p-4 md:p-10">{children}</main>
+      <main className="min-w-0 p-4 md:p-10">
+        <PushNotifications publicKey={pushPublicKey()} />
+        {children}
+      </main>
     </div>
   );
 }

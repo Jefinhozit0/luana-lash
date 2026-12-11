@@ -1,11 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { getSettings } from "./data";
 import { fmtDateLong, fmtMoney, isValidPhone, normalizePhone, timeKey } from "./format";
 import { db } from "./supabase/admin";
 import type { Appointment, Customer } from "./types";
 import { APPOINTMENT_MESSAGES_FOLDER, WHATSAPP_BUCKET, type QueuedAppointmentMessage } from "./whatsapp-outbox";
 import { siteUrl } from "./site";
+import { pushPublicKey, sendAppointmentPush } from "./push";
 
 const site = siteUrl;
 const firstName = (name: string) => name.trim().split(/\s+/)[0];
@@ -50,6 +52,29 @@ export function maintenanceMessage(c: Customer) {
   );
 }
 
+export function notifyAppointmentPush(
+  a: Appointment,
+  c: Customer,
+  event: QueuedAppointmentMessage["event"],
+) {
+  if (pushPublicKey()) {
+    const customerTitles = {
+      confirmation: "Agendamento confirmado",
+      deposit_pending: "Sinal pendente",
+      cancellation: "Agendamento cancelado",
+      reschedule: "Agendamento remarcado",
+    };
+    const adminTitles = { ...customerTitles, confirmation: "Novo agendamento confirmado", deposit_pending: "Nova reserva aguardando sinal" };
+    const title = customerTitles[event];
+    after(async () => {
+      await sendAppointmentPush(a.id, `${event}:${a.starts_at}`, c.user_id,
+        { title, body: "Abra Minha conta para consultar os detalhes." },
+        { title: adminTitles[event], body: "Abra a agenda para consultar os detalhes." },
+      );
+    });
+  }
+}
+
 async function queueAppointmentMessages(
   a: Appointment,
   c: Customer,
@@ -79,13 +104,19 @@ async function queueAppointmentMessages(
   }
 }
 
-export async function notifyConfirmed(a: Appointment, c: Customer) {
+export async function notifyConfirmed(a: Appointment, c: Customer, options?: {
+  whatsapp?: boolean;
+  rescheduled?: boolean;
+}) {
+  notifyAppointmentPush(a, c, options?.rescheduled ? "reschedule" : "confirmation");
+  if (options?.whatsapp === false) return;
   const when = `${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`;
   await queueAppointmentMessages(a, c, "confirmation", (address) => confirmationMessage(a, c, address),
     `📌 Novo agendamento confirmado\n${c.name} · ${a.service_name}\n${when}`);
 }
 
 export async function notifyDepositPending(a: Appointment, c: Customer) {
+  notifyAppointmentPush(a, c, "deposit_pending");
   await queueAppointmentMessages(a, c, "deposit_pending", () => lines(
     `Oi, ${firstName(c.name)}! Seu horário está reservado e aguarda o pagamento do sinal. 💜`,
     "",
@@ -99,6 +130,7 @@ export async function notifyDepositPending(a: Appointment, c: Customer) {
 }
 
 export async function notifyCancelled(a: Appointment, c: Customer, byClient: boolean) {
+  notifyAppointmentPush(a, c, "cancellation");
   const when = `${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`;
   await queueAppointmentMessages(
     a, c, "cancellation",
@@ -108,6 +140,7 @@ export async function notifyCancelled(a: Appointment, c: Customer, byClient: boo
 }
 
 export async function notifyRescheduled(a: Appointment, c: Customer, previousStartsAt: string) {
+  notifyAppointmentPush(a, c, "reschedule");
   const oldTime = `${fmtDateLong(previousStartsAt)} às ${timeKey(previousStartsAt)}`;
   const newTime = `${fmtDateLong(a.starts_at)} às ${timeKey(a.starts_at)}`;
   const change = `Horário anterior: ${oldTime}\nNovo horário: ${newTime}`;

@@ -7,6 +7,8 @@ import { fmtDateLong, fmtDateShort, fmtMoney, timeKey } from "@/lib/format";
 import { STATUS_LABEL, type Appointment } from "@/lib/types";
 import { signOut } from "../auth-actions";
 import PageHeader from "@/components/PageHeader";
+import PushNotifications from "@/components/PushNotifications";
+import { pushPublicKey } from "@/lib/push";
 import { Sparkle } from "@/components/Decor";
 
 export const metadata = { title: "Minha conta · Luana Ribeiro" };
@@ -52,6 +54,8 @@ export default async function MyAccountPage() {
           </>
         }
       />
+
+      <PushNotifications publicKey={pushPublicKey()} />
 
       {lastDone && upcoming.length === 0 && (
         <div className="card card-glow rise relative mb-10 overflow-hidden p-6" style={{ "--d": "250ms" } as React.CSSProperties}>

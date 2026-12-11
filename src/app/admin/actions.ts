@@ -83,7 +83,7 @@ export async function adminCreateAppointment(_: ActionResult, f: FormData): Prom
       if (error.code === "23P01") return { error: "Já existe um atendimento nesse horário." };
       throw error;
     }
-    if (f.get("notify") === "on") await notifyConfirmed(data as Appointment, customer);
+    await notifyConfirmed(data as Appointment, customer, { whatsapp: f.get("notify") === "on" });
     revalidatePath("/admin", "layout");
     return { ok: true };
   } catch (e) {

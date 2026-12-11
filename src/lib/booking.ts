@@ -4,7 +4,7 @@ import { getServices, getSettings } from "./data";
 import { isSlotAvailable } from "./availability";
 import { depositFor, localToDate, normalizePhone } from "./format";
 import { createPixCharge, mercadoPagoEnabled, type getPayment } from "./payments";
-import { notifyCancelled, notifyConfirmed, notifyDepositPending, notifyRescheduled } from "./notify";
+import { notifyAppointmentPush, notifyCancelled, notifyConfirmed, notifyDepositPending, notifyRescheduled } from "./notify";
 import type { Appointment, Customer, Service } from "./types";
 
 export class BookingError extends Error {}
@@ -204,7 +204,8 @@ export async function rescheduleAppointment(id: string, date: string, time: stri
   }
   if (!data) throw new BookingError("O agendamento foi alterado. Atualize a página e tente novamente.");
   if (byClient) await notifyRescheduled(data as Appointment, appt.customers as Customer, appt.starts_at);
-  else if (data.status === "confirmed") await notifyConfirmed(data as Appointment, appt.customers as Customer);
+  else if (data.status === "confirmed") await notifyConfirmed(data as Appointment, appt.customers as Customer, { rescheduled: true });
+  else notifyAppointmentPush(data as Appointment, appt.customers as Customer, "reschedule");
   return data as Appointment;
 }
 

@@ -5,6 +5,7 @@ import { addDays, localToDate, todayKey } from "@/lib/format";
 import { maintenanceMessage, reminderMessage } from "@/lib/notify";
 import { sendWhatsApp } from "@/lib/whatsapp";
 import { reconcileOutstandingPix } from "@/lib/pix-reconciliation";
+import { pushPublicKey, sendAppointmentPush } from "@/lib/push";
 import type { Appointment, Customer } from "@/lib/types";
 
 /**
@@ -44,6 +45,33 @@ export async function GET(req: NextRequest) {
     if (await sendWhatsApp(a.customers.phone, reminderMessage(a, a.customers, settings.address))) {
       await supabase.from("appointments").update({ reminder_sent_at: new Date().toISOString() }).eq("id", a.id);
       reminders++;
+    }
+  }
+
+  if (pushPublicKey()) {
+    const { data: pushUpcoming, error } = await supabase.from("appointments")
+      .select("id, starts_at, push_reminder_for, customers(user_id)")
+      .eq("status", "confirmed")
+      .gte("starts_at", localToDate(tomorrow, "00:00").toISOString())
+      .lt("starts_at", localToDate(addDays(tomorrow, 1), "00:00").toISOString())
+      .returns<{ id: string; starts_at: string; push_reminder_for: string | null; customers: { user_id: string | null } }[]>();
+    if (error) console.error("[push] Falha ao consultar lembretes.");
+    for (const item of pushUpcoming ?? []) {
+      if (!item.customers?.user_id || item.push_reminder_for === item.starts_at) continue;
+      const claim = supabase.from("appointments").update({ push_reminder_for: item.starts_at })
+        .eq("id", item.id).eq("starts_at", item.starts_at).eq("status", "confirmed");
+      const { data: claimed } = await (item.push_reminder_for
+        ? claim.eq("push_reminder_for", item.push_reminder_for)
+        : claim.is("push_reminder_for", null)).select("id").maybeSingle();
+      if (!claimed) continue;
+      const sent = await sendAppointmentPush(item.id, `reminder:${item.starts_at}`, item.customers.user_id, {
+        title: "Seu atendimento é amanhã",
+        body: "Abra Minha conta para conferir o horário.",
+      });
+      if (!sent) {
+        await supabase.from("appointments").update({ push_reminder_for: item.push_reminder_for })
+          .eq("id", item.id).eq("push_reminder_for", item.starts_at);
+      }
     }
   }
 
